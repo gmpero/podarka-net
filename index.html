@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#211047">
+  <title>Подарка.нет</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900;1000&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="config.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main class="game">
+    <div class="room" aria-hidden="true"></div>
+    <header class="topbar">
+      <strong>Подарка<span>.нет</span></strong>
+      <div class="topbar-actions">
+        <button class="sound-toggle" id="sound-toggle" type="button" aria-label="Звук" aria-pressed="true" title="Выключить звук">🔊</button>
+        <button class="reset" id="reset" type="button" aria-label="Сбросить игру" title="Сбросить игру">↺</button>
+      </div>
+    </header>
+
+    <section class="screen captcha-screen" id="captcha">
+      <div class="captcha-stack">
+        <form class="captcha-card" id="captcha-form">
+          <h1>Подтвердите, что вы не робот</h1>
+          <p class="seed" id="seed"></p>
+          <label for="captcha-input">Дополни заготовку</label>
+          <input id="captcha-input" name="captcha" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="captcha-error rules">
+          <p class="error" id="captcha-error" role="status"></p>
+          <button class="button green" type="submit">Проверить</button>
+        </form>
+        <ol class="rules" id="rules" aria-label="Условия капчи"></ol>
+      </div>
+    </section>
+
+    <section class="screen chat-screen" id="chat" aria-label="Поддержка" hidden>
+      <div class="chat-log" id="chat-log" role="log" aria-label="Переписка" tabindex="0"></div>
+      <div class="composer" id="composer"></div>
+    </section>
+
+    <section class="screen wheel-screen" id="wheel" aria-label="Колесо удачи" hidden>
+      <div class="wheel-layout">
+        <div class="wheel-header">
+          <span class="balance"><img src="assets/icon-win.png" alt=""> <span id="balance"></span> монет</span>
+          <span class="attempts" id="attempts"></span>
+        </div>
+        <div class="wheel-stage" aria-hidden="true">
+          <div class="wheel-rim">
+            <div class="wheel-disk" id="disk">
+              <img class="wheel-base" src="assets/wheel-base.png" alt="">
+            </div>
+          </div>
+          <img class="wheel-arrow" id="arrow" src="assets/wheel-arrow.png" alt="">
+        </div>
+        <p class="result" id="result" role="status"></p>
+        <div class="stakes" id="stakes" role="group" aria-label="Ставка"></div>
+        <button class="button gold spin" id="spin" type="button"></button>
+        <p class="coin-timer" id="coin-timer"></p>
+      </div>
+    </section>
+
+    <dialog class="wheel-welcome" id="wheel-welcome" aria-labelledby="wheel-welcome-title" aria-describedby="wheel-welcome-note">
+      <form method="dialog">
+        <h2 id="wheel-welcome-title">Чем больше ставишь, тем больше выигрываешь!</h2>
+        <p id="wheel-welcome-note">Результат не гарантируется. При крупной ставке дырявый носок остаётся того же размера.</p>
+        <button class="button gold" type="submit" autofocus>К колесу</button>
+      </form>
+    </dialog>
+
+    <nav class="navigation" id="navigation" aria-label="Кабинет" hidden>
+      <button type="button" data-tab="chat" aria-controls="chat">💬 Поддержка</button>
+      <button type="button" data-tab="wheel" aria-controls="wheel">🎡 Колесо</button>
+    </nav>
+  </main>
+</body>
+</html>
