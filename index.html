@@ -101,15 +101,45 @@
           stylesheet.addEventListener("error", resolve, { once: true });
         }
       });
-      const background = new Image();
-      let backgroundDeadline;
-      const backgroundReady = new Promise(resolve => {
-        background.onload = background.onerror = () => {
-          clearTimeout(backgroundDeadline);
-          resolve();
-        };
-        backgroundDeadline = setTimeout(resolve, 5000);
-        background.src = "assets/bg-main.png";
+      const imageFiles = [
+        "bg-main.png", "captcha-snow.png", "avatar-bot.png", "gmpero-hedgehog.png",
+        "wheel-base.png", "wheel-arrow.png", "slot-cabinet.png",
+        "icon-bonus.png", "icon-jackpot.png", "icon-lose.png", "icon-win.png",
+        "gift-box-body.png", "gift-box-lid.png", "box-broken-bauble.png", "box-mandarin.png", "box-receipt.png",
+        "slot-banana.png", "slot-bomb.png", "slot-carrot.png", "slot-green-bauble.png", "slot-red-bauble.png",
+        "scratch-bell.png", "scratch-candy.png"
+      ];
+      async function connectImageCache() {
+        if (!("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)) return;
+        const workers = navigator.serviceWorker;
+        await new Promise(resolve => {
+          function done() {
+            clearTimeout(deadline);
+            workers.removeEventListener("controllerchange", done);
+            resolve();
+          }
+          const deadline = setTimeout(done, 2500);
+          workers.addEventListener("controllerchange", done);
+          workers.register("./image-cache.js").then(() => {
+            if (workers.controller) done();
+          }).catch(done);
+        });
+      }
+      const preloadedImages = [];
+      const imagesReady = connectImageCache().then(async () => {
+        let next = 0;
+        async function preload() {
+          while (next < imageFiles.length) {
+            const name = imageFiles[next++];
+            const image = new Image();
+            preloadedImages.push(image);
+            image.src = `assets/${name}`;
+            await image.decode().catch(() => {
+              console.warn("Не удалось подготовить изображение", name);
+            });
+          }
+        }
+        await Promise.all(Array.from({ length: 6 }, preload));
       });
       const gameReady = new Promise(resolve => {
         document.addEventListener("game-ready", resolve, { once: true });
@@ -130,7 +160,7 @@
         line.textContent = "Связь с отделом подарков затянулась. Если загрузка зависла, обновите страницу.";
         line.removeAttribute("aria-hidden");
       }, 20000);
-      Promise.all([styleReady, backgroundReady, gameReady, displayTime]).then(() => {
+      Promise.all([styleReady, imagesReady, gameReady, displayTime]).then(() => {
         if (!preview && firstVisit) {
           try {
             localStorage.setItem(introKey, "1");
