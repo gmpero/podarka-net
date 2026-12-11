@@ -403,7 +403,7 @@ function renderWheel() {
 }
 
 function rollOutcome(spinNumber, stakeId) {
-  if (isPrizeAttempt("wheel", spinNumber)) return "jackpot";
+  if (isPrizeAttempt("wheel", spinNumber)) return stakeId === "all" ? "jackpot" : "lose";
 
   if ("wheel" in state.digits) return postPrizeWin() ? "win" : "lose";
   const roll = Math.random();
@@ -425,6 +425,15 @@ function resultText(outcome, stakeId, amount, attempt) {
   return special ?? pick([...lines, ...classic]);
 }
 
+const wheelJackpotHints = [
+  "Почти джекпот. Колесо даже задумалось.",
+  "Почти джекпот. А вы точно всё делаете правильно?",
+  "Опять рядом. Может, колесо ждёт от вас чего-то другого?",
+  "Джекпот опять помахал вам из соседнего сектора.",
+  "Кажется, тут пора что-то поменять.",
+  "Если вам ещё не надоело, может, поменять ставку?"
+];
+
 function spin() {
   if (state.pendingSpin) return;
   const option = stakes.find((item) => item.id === state.stake);
@@ -434,12 +443,22 @@ function spin() {
   const number = state.spinCount + 1;
   const outcome = rollOutcome(number, option.id);
   const sectors = CONFIG.WHEEL_SECTORS.flatMap((kind, index) => kind === outcome ? [index] : []);
-  const position = positionFor(pick(sectors));
+  const almostJackpot = option.id !== "all" && isPrizeAttempt("wheel", number);
+  const nearMiss = almostJackpot || takeNearMiss("wheel", number, outcome);
+  let text;
+  const hintIndex = state.wheelJackpotHintIndex ?? 0;
+  if (almostJackpot && hintIndex < wheelJackpotHints.length) {
+    text = wheelJackpotHints[hintIndex];
+    state.wheelJackpotHintIndex = hintIndex + 1;
+  } else {
+    text = resultText(outcome, option.id, amount, number);
+  }
+  const position = nearMiss ? normalize(startPosition + sectorAngle * .59) : positionFor(pick(sectors));
   state.balance -= amount;
   // Store the debit, outcome and deadline together so a reload cannot reroll a stake.
   state.pendingSpin = {
-    amount, number, outcome, position, allIn: option.id === "all", endAt: Date.now() + CONFIG.SPIN_DURATION_MS,
-    text: resultText(outcome, option.id, amount, number)
+    amount, number, outcome, position, nearMiss, allIn: option.id === "all", endAt: Date.now() + CONFIG.SPIN_DURATION_MS,
+    text
   };
   save();
   renderWheel();
@@ -456,12 +475,15 @@ function finishSpin() {
   if (outcome === "win") state.balance += Math.floor(amount * CONFIG.WIN_MULTIPLIER);
   if (outcome === "bonus") state.balance += CONFIG.BONUS_COINS;
   if (outcome === "jackpot") {
+    state.balance += amount;
     state.jackpotDone = true;
     awardDigit("wheel");
+    state.nearMissAt ??= {};
+    state.nearMissAt.wheel = number + pick([3, 4]);
   }
   state.spinCount = number;
   state.position = position;
-  state.result = { outcome, text: outcome === "jackpot" ? `${text} Вторая цифра: ${state.digits.wheel}.` : text };
+  state.result = { outcome, text: outcome === "jackpot" ? `${text} Вторая цифра: ${state.digits.wheel}. Ставка возвращена.` : text };
   state.pendingSpin = null;
   if (outcome === "jackpot") celebrateJackpot("wheel");
   if (outcome === "lose" && pending.allIn) handleAllInLoss();
@@ -498,12 +520,19 @@ function resumeSpin() {
   if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
     const disk = $("disk");
     const timeline = { duration: CONFIG.SPIN_DURATION_MS, easing: "cubic-bezier(.1,.7,.15,1)", fill: "forwards" };
-    const animateRotation = (element, from, to) => element.animate(
-      [{ transform: `rotate(${from}deg)` }, { transform: `rotate(${to}deg)` }], timeline
-    );
-    spinAnimations = [animateRotation(disk, start, end)];
+    const animateRotation = (element, direction) => {
+      const rotate = angle => ({ transform: `rotate(${direction * angle}deg)` });
+      if (!pending.nearMiss) return element.animate([rotate(start), rotate(end)], timeline);
+      const jackpot = end - sectorAngle * .59;
+      return element.animate([
+        { ...rotate(start), easing: timeline.easing },
+        { ...rotate(jackpot), offset: .73, easing: "cubic-bezier(.42,0,.28,1)" },
+        rotate(end)
+      ], { ...timeline, easing: "linear" });
+    };
+    spinAnimations = [animateRotation(disk, 1)];
     for (const icon of disk.querySelectorAll(".wheel-icon")) {
-      spinAnimations.push(animateRotation(icon, -start, -end));
+      spinAnimations.push(animateRotation(icon, -1));
     }
     const elapsed = Math.max(0, CONFIG.SPIN_DURATION_MS - remaining);
     for (const animation of spinAnimations) animation.currentTime = elapsed;

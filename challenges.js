@@ -164,6 +164,15 @@ function canPlay(cost) {
   return state.gamesUnlocked && state.cardActivated && cost > 0 && cost <= state.balance && !victoryActive();
 }
 
+function takeNearMiss(game, attempt, outcome) {
+  if (outcome !== "lose") return false;
+  state.nearMissAt ??= {};
+  const due = state.nearMissAt[game] ?? 3;
+  if (attempt < due) return false;
+  state.nearMissAt[game] = attempt + pick([3, 4]);
+  return true;
+}
+
 function handleAllInLoss() {
   if (state.recoveryCards.length >= 5) {
     state.recoverySupport = true;
@@ -454,9 +463,31 @@ function renderSlot(play, round) {
   play.replaceChildren(stage, $("challenge-result"), options, spinButton);
   if (round?.endAt) {
     clearInterval(slotAnimation);
-    slotAnimation = setInterval(() => {
-      reels.replaceChildren(...Array.from({ length: 3 }, () => symbolIcon(pick(SLOT_REEL_SYMBOLS))));
-    }, 110);
+    let phase = "";
+    const animateNearMiss = round.nearMiss && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const updateReels = () => {
+      const remaining = round.endAt - Date.now();
+      const nextPhase = !animateNearMiss || remaining > 650 ? "spin" : remaining > 290 ? "almost" : "result";
+      if (nextPhase !== "spin" && phase === nextPhase) return;
+      const changedToResult = phase === "almost" && nextPhase === "result";
+      phase = nextPhase;
+      reels.classList.toggle("spinning", phase === "spin");
+      if (changedToResult) {
+        const changedIndex = round.symbols.findIndex(symbol => symbol !== "jackpot");
+        const replacement = symbolIcon(round.symbols[changedIndex]);
+        reels.children[changedIndex].replaceWith(replacement);
+        replacement.animate(
+          [{ transform: "translateY(-52%)", opacity: .4 }, { transform: "translateY(0)", opacity: 1 }],
+          { duration: 170, easing: "ease-out" }
+        );
+        return;
+      }
+      const symbols = phase === "spin" ? Array.from({ length: 3 }, () => pick(SLOT_REEL_SYMBOLS))
+        : phase === "almost" ? ["jackpot", "jackpot", "jackpot"] : round.symbols;
+      reels.replaceChildren(...symbols.map(symbolIcon));
+    };
+    updateReels();
+    slotAnimation = setInterval(updateReels, animateNearMiss ? 55 : 110);
   }
 }
 
@@ -469,13 +500,18 @@ function spinSlot() {
   const chance = "slot" in state.digits ? CONFIG.POST_PRIZE_WIN_CHANCE
     : { min: CONFIG.SLOT_WIN_CHANCE_MIN, mid: CONFIG.WIN_CHANCE_MID, all: CONFIG.WIN_CHANCE_ALL }[option.id];
   const outcome = isPrizeAttempt("slot", attempt) ? "jackpot" : Math.random() < chance ? "win" : "lose";
+  const nearMiss = takeNearMiss("slot", attempt, outcome);
   state.slot.round = {
-    amount, outcome, allIn: option.id === "all", endAt: Date.now() + 850,
-    symbols: outcome === "lose"
+    amount, outcome, nearMiss, allIn: option.id === "all", endAt: Date.now() + (nearMiss ? 1400 : 850),
+    symbols: nearMiss ? ["jackpot", "jackpot", pick(SLOT_REEL_SYMBOLS)] : outcome === "lose"
       ? [pick(SLOT_REEL_SYMBOLS), pick(SLOT_REEL_SYMBOLS), pick(SLOT_REEL_SYMBOLS)]
       : Array(3).fill(outcome === "jackpot" ? "jackpot" : pick(SLOT_WIN_SYMBOLS))
   };
   const symbols = state.slot.round.symbols;
+  if (nearMiss) {
+    const changedIndex = pick([0, 1, 2]);
+    [symbols[changedIndex], symbols[2]] = [symbols[2], symbols[changedIndex]];
+  }
   if (outcome === "lose" && symbols.every(symbol => symbol === symbols[0])) {
     symbols[2] = pick(SLOT_REEL_SYMBOLS.filter(symbol => symbol !== symbols[0]));
   }
