@@ -161,7 +161,7 @@ function minimumCost(id) {
 }
 
 function canPlay(cost) {
-  return state.gamesUnlocked && state.cardActivated && cost > 0 && cost <= state.balance;
+  return state.gamesUnlocked && state.cardActivated && cost > 0 && cost <= state.balance && !victoryActive();
 }
 
 function handleAllInLoss() {
@@ -504,6 +504,7 @@ function resumeChallengeAnimation() {
     state.balance += payout;
     round.result = challengeResultLine("slot", round.outcome, state.slot.attempts, payout);
     delete round.endAt;
+    if (round.outcome === "jackpot") celebrateJackpot("slot");
     if (round.outcome === "lose" && round.allIn) handleAllInLoss();
     save();
     renderScreen();
@@ -540,6 +541,7 @@ function drawBox(index) {
       ? specialResultLine("boxes", attempt) ?? pick(item.lines)
       : challengeResultLine("boxes", chosen, attempt, payout)
   };
+  if (chosen === "jackpot") celebrateJackpot("boxes");
   save();
   renderChallenge("boxes");
 }
@@ -575,12 +577,13 @@ function renderBoxes(play, round) {
     boxes.append(box);
   }
   const next = button("Следующий раунд", "button gold", () => {
+    if (victoryActive()) return;
     state.boxes.round = null;
     save();
     renderChallenge("boxes");
     play.querySelector(".gift-box:not(:disabled)")?.focus({ preventScroll: true });
   });
-  next.disabled = !round;
+  next.disabled = !round || victoryActive();
   stage.append(boxes);
   play.replaceChildren(stage, $("challenge-result"), renderFixedCost(CONFIG.BOX_COST), next);
 }
@@ -636,6 +639,7 @@ function revealScratch(index, cell) {
     const count = symbol => round.symbols.filter(item => item === symbol).length;
     if (count("jackpot") >= 3) {
       round.result = challengeResultLine("scratch", "jackpot", state.scratch.attempts);
+      celebrateJackpot("scratch");
     } else if (SCRATCH_SYMBOLS.some(symbol => count(symbol) >= 3)) {
       const payout = Math.floor(CONFIG.SCRATCH_COST * CONFIG.WIN_MULTIPLIER);
       state.balance += payout;

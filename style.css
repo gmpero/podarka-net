@@ -238,6 +238,55 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
 .stakes button { flex: 1; min-height: 38px; font-size: 1.03rem; }
 .stakes button[aria-pressed="false"] { --edge: #8659a0; border-color: #fff0df; background: #f4dccb; color: #412454; text-shadow: none; }
 .spin { width: 100%; }
+.victory {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  overflow: hidden;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 43%, #ffbb3f29 0%, #2c14454f 40%, #140a2bcf 100%);
+  animation: jackpot-light 3s ease both;
+}
+.victory-reveal {
+  position: absolute;
+  inset: 43% 6% auto;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  transform: translateY(-42%);
+  perspective: 560px;
+}
+.victory-digit {
+  color: #fff09d;
+  font-size: clamp(5rem, 25vw, 8rem);
+  line-height: .95;
+  font-weight: 1000;
+  -webkit-text-stroke: 1px #fffbd9;
+  text-shadow: 0 2px #f6b847, 0 4px #b46a25, 0 6px #824020, 0 9px 10px #2f131a, 0 0 14px #ffd85ed9, 0 0 34px #ffbf58ca;
+  animation: jackpot-digit 3s cubic-bezier(.2,.7,.25,1) both;
+}
+.victory-label {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #351742ec;
+  color: #ffe6a1;
+  text-align: center;
+  font-weight: 900;
+  box-shadow: 0 2px 12px #1d0a2c99;
+}
+@keyframes jackpot-light {
+  0%, 100% { opacity: 0; }
+  19%, 83% { opacity: 1; }
+}
+@keyframes jackpot-digit {
+  0% { transform: translateY(22px) rotateY(-58deg) scale(.55); opacity: 0; }
+  28% { transform: translateY(-6px) rotateY(15deg) scale(1.14); opacity: 1; }
+  43%, 85% { transform: translateY(0) rotateY(0deg) scale(1); opacity: 1; }
+  100% { transform: scale(.95); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .victory, .victory-digit { animation: none; }
+}
 .navigation {
   display: flex;
   flex: none;
@@ -275,6 +324,19 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
 .wheel-welcome h2 { margin: 0; font-size: 1.45rem; color: #ffe081; }
 .wheel-welcome p { margin: 10px 0 17px; font-size: .79rem; }
 .wheel-welcome .button { min-width: 145px; }
+#game-welcome {
+  height: 270px;
+  max-height: calc(100dvh - 32px);
+}
+#game-welcome form {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+}
+#game-welcome h2 { flex: none; }
+#game-welcome-note { min-height: 0; overflow: auto; }
+#game-welcome-enter { flex: none; margin-top: auto; }
 
 .support-request { flex: none; align-self: center; margin: 6px 12px 12px; min-height: 44px; font-size: 1rem; }
 .challenge-screen { display: flex; overflow: hidden auto; padding: 28px 18px 14px; }

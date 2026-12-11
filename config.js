@@ -2,7 +2,7 @@
 
 const CONFIG = {
   STORAGE_KEY: "uslugi-net:v1",
-  ARCHIVE_PASSWORD: "Дан молодец!",
+  ARCHIVE_PASSWORD: "0315",
   CAPTCHA_SEEDS: ["К7Р2М", "С3Н5Г", "Л1Ё6Д", "М4О2Р", "З8И1М"],
   CAPTCHA_MIN_LENGTH: 8,
   CAPTCHA_MAX_LENGTH: 16,

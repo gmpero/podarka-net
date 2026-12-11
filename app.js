@@ -72,6 +72,8 @@ const scratchSound = new Audio("assets/scratch-foil.wav");
 scratchSound.volume = .4;
 const giftSound = new Audio("assets/gift-open.wav");
 giftSound.volume = .65;
+const victorySound = new Audio("assets/victory.wav");
+victorySound.volume = .65;
 wheelSound.preload = "auto";
 const wheelSoundDuration = 5;
 
@@ -114,7 +116,7 @@ function updateSoundSettings() {
   renderSoundToggle();
   if (!musicEnabled) music.pause();
   if (!effectsEnabled) {
-    for (const track of [wheelSound, slotSound, scratchSound, giftSound]) track.pause();
+    for (const track of [wheelSound, slotSound, scratchSound, giftSound, victorySound]) track.pause();
   }
   startAudio();
 }
@@ -125,6 +127,43 @@ function save() {
   } catch {
     // Progress remains available for the current session.
   }
+}
+
+let victoryTimeout;
+
+function victoryActive() {
+  return Boolean(state.victory?.game) && state.victory.until > Date.now();
+}
+
+function stopVictoryDisplay() {
+  clearTimeout(victoryTimeout);
+  $("victory").hidden = true;
+
+}
+
+function showVictory(withSound = false) {
+  stopVictoryDisplay();
+  if (!victoryActive()) return;
+  const remaining = state.victory.until - Date.now();
+  if ($("startup-loader").hidden) {
+    $("victory-digit").textContent = state.digits[state.victory.game];
+    $("victory").hidden = false;
+  }
+  if (withSound && effectsEnabled && $("startup-loader").hidden) {
+    victorySound.currentTime = 0;
+    playAudio(victorySound);
+  }
+  victoryTimeout = setTimeout(() => {
+    stopVictoryDisplay();
+    delete state.victory;
+    save();
+    renderScreen();
+  }, remaining);
+}
+
+function celebrateJackpot(game) {
+  state.victory = { until: Date.now() + 3000, jackpot: true, game };
+  showVictory(true);
 }
 
 const rules = [
@@ -424,6 +463,7 @@ function finishSpin() {
   state.position = position;
   state.result = { outcome, text: outcome === "jackpot" ? `${text} Вторая цифра: ${state.digits.wheel}.` : text };
   state.pendingSpin = null;
+  if (outcome === "jackpot") celebrateJackpot("wheel");
   if (outcome === "lose" && pending.allIn) handleAllInLoss();
   save();
 
@@ -545,6 +585,8 @@ function reset() {
   clearTimeout(replyTimeout);
   $("arrow").classList.remove("bounce");
   cancelChallengeAnimation();
+  stopVictoryDisplay();
+  victorySound.pause();
   state = newGame();
   initCaptcha();
   setWheelPosition(state.position);
@@ -556,6 +598,7 @@ for (const tab of $("navigation").querySelectorAll("[data-tab]")) {
   tab.addEventListener("click", () => selectTab(tab.dataset.tab));
 }
 document.addEventListener("game-visible", () => {
+  showVictory();
   if (state.captchaDone && state.gamesUnlocked) showGameWelcome(state.activeTab);
 });
 $("reset").addEventListener("click", reset);
