@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" class="booting">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -7,12 +7,130 @@
   <title>Подарка.нет</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900;1000&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <style>
+    .booting { background: #170e32; color: #fff3ed; }
+    .booting .game { visibility: hidden; }
+    #startup-loader {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: radial-gradient(ellipse at 50% 38%, #422062, #170e32 68%);
+      color: #fff3ed;
+      font: 700 1rem/1.4 system-ui, sans-serif;
+      text-align: center;
+    }
+    #startup-loader[hidden] { display: none; }
+    .startup-content { width: min(100%, 340px); }
+    .startup-brand { margin: 0 0 24px; font-size: 1.65rem; font-weight: 900; }
+    .startup-brand span { color: #ffd568; }
+    .startup-spinner {
+      display: block;
+      width: 44px;
+      height: 44px;
+      box-sizing: border-box;
+      margin: 0 auto 19px;
+      border: 4px solid #a06cc65c;
+      border-top-color: #ffe297;
+      border-right-color: #d9a1ff;
+      border-radius: 50%;
+      animation: startup-spin .8s linear infinite;
+    }
+    @keyframes startup-spin { to { transform: rotate(360deg); } }
+    #startup-line { min-height: 3em; margin: 0; }
+    .startup-signature {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 7px;
+      position: absolute;
+      inset-inline: 0;
+      bottom: max(18px, calc(env(safe-area-inset-bottom) + 10px));
+      margin: 0;
+      color: #dfc7ee;
+      font-family: system-ui, sans-serif;
+      font-size: .78rem;
+      font-weight: 800;
+      letter-spacing: .15em;
+    }
+    .startup-signature img { width: 34px; height: auto; }
+    @media (prefers-reduced-motion: reduce) { .startup-spinner { animation: none; } }
+  </style>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900;1000&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <link id="game-style" rel="stylesheet" href="style.css" media="print" onload="this.media='all'" onerror="this.dataset.failed='true'">
   <script defer src="config.js"></script>
+  <script defer src="challenges.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
+  <div id="startup-loader" role="status" aria-label="Игра загружается">
+    <div class="startup-content">
+      <p class="startup-brand">Подарка<span>.нет</span></p>
+      <span class="startup-spinner" aria-hidden="true"></span>
+      <p id="startup-line" aria-hidden="true">Вы куда-то торопитесь?</p>
+      <noscript><p>Для запуска игры включите JavaScript.</p></noscript>
+    </div>
+    <p class="startup-signature"><img src="assets/gmpero-hedgehog.png" width="108" height="82" alt="">gmpero</p>
+  </div>
+  <script>
+    (() => {
+      const loader = document.getElementById("startup-loader");
+      const line = document.getElementById("startup-line");
+      const phrases = [
+        "Вы куда-то торопитесь?",
+        "Уже всё? Нет, не всё. Не мешайте нам работать.",
+        "Загружаем очередь. Встаньте за табличкой «Начало очереди».",
+        "Проверяем, влезет ли ёлка в ваш браузер.",
+        "Пока вы ждете, отдел подарков делает вид, что занят.",
+        "Один момент. У нас момент на согласовании.",
+        "Гирлянду включили. Теперь ищем, куда воткнули игру.",
+        "Ваше ожидание очень важно для нас."
+      ];
+      let index = 0;
+      const timer = setInterval(() => {
+        index = (index + 1) % phrases.length;
+        line.textContent = phrases[index];
+      }, 3200);
+      const stylesheet = document.getElementById("game-style");
+      const styleReady = new Promise(resolve => {
+        if (stylesheet.media === "all" || stylesheet.dataset.failed) resolve();
+        else {
+          stylesheet.addEventListener("load", resolve, { once: true });
+          stylesheet.addEventListener("error", resolve, { once: true });
+        }
+      });
+      const background = new Image();
+      let backgroundDeadline;
+      const backgroundReady = new Promise(resolve => {
+        background.onload = background.onerror = () => {
+          clearTimeout(backgroundDeadline);
+          resolve();
+        };
+        backgroundDeadline = setTimeout(resolve, 5000);
+        background.src = "assets/bg-main.png";
+      });
+      const gameReady = new Promise(resolve => {
+        document.addEventListener("game-ready", resolve, { once: true });
+      });
+      const preview = new URLSearchParams(location.search).get("loader") === "preview";
+      const displayTime = new Promise(resolve => {
+        setTimeout(resolve, preview ? 10500 : 650);
+      });
+      const slowTimer = setTimeout(() => {
+        clearInterval(timer);
+        line.textContent = "Связь с отделом подарков затянулась. Если загрузка зависла, обновите страницу.";
+        line.removeAttribute("aria-hidden");
+      }, 20000);
+      Promise.all([styleReady, backgroundReady, gameReady, displayTime]).then(() => {
+        clearInterval(timer);
+        clearTimeout(slowTimer);
+        document.documentElement.classList.remove("booting");
+        loader.hidden = true;
+      });
+    })();
+  </script>
   <main class="game">
     <div class="room" aria-hidden="true"></div>
     <header class="topbar">
@@ -39,8 +157,73 @@
 
     <section class="screen chat-screen" id="chat" aria-label="Поддержка" hidden>
       <div class="chat-log" id="chat-log" role="log" aria-label="Переписка" tabindex="0"></div>
+      <button class="button green support-request" id="support-request" type="button" hidden></button>
       <div class="composer" id="composer"></div>
     </section>
+
+    <section class="screen challenge-screen" id="games" aria-label="Испытания" hidden>
+      <div class="challenge-panel hub-panel">
+        <header class="hub-header">
+          <h1>Испытания клуба</h1>
+          <p class="balance" id="club-balance"></p>
+        </header>
+        <div class="hub-progress">
+          <span id="gift-number-label">Номер подарка</span>
+          <p class="gift-number" id="gift-number" aria-labelledby="gift-number-label" aria-live="polite"></p>
+        </div>
+        <div class="challenge-list" id="challenge-list"></div>
+        <button class="button hub-topup" id="open-topup" type="button">Пополнить баланс</button>
+        <button class="button gold" id="return-with-number" type="button" hidden>Отнести номер в поддержку</button>
+        <button class="club-card lost-card" id="lost-card" type="button" aria-label="Спрятанная бонусная карта"><span>Клуб Подарка.нет</span></button>
+      </div>
+    </section>
+
+    <section class="screen challenge-screen" id="challenge" hidden>
+      <div class="challenge-panel">
+        <h1 id="challenge-title"></h1>
+        <div class="challenge-stats">
+          <span class="balance" id="challenge-balance"></span>
+          <span class="attempts" id="challenge-attempts"></span>
+        </div>
+        <div id="challenge-play"></div>
+        <p class="result" id="challenge-result" role="status"></p>
+        <button class="button green" id="challenge-help" type="button">Связаться с поддержкой</button>
+        <button class="button gold" id="back-to-games" type="button">К испытаниям</button>
+      </div>
+    </section>
+
+    <dialog class="wheel-welcome club-dialog" id="card-dialog" aria-labelledby="card-title">
+      <form method="dialog">
+        <h2 id="card-title">Бонусная карта клуба</h2>
+        <button class="club-card" id="flip-card" type="button">
+          <span class="card-face" id="card-front">
+            <span class="card-brand">Подарка<span>.нет</span></span>
+            <span class="card-chip" aria-hidden="true"></span>
+            <span class="card-number" id="club-card-number">2026  1225  0000  0001</span>
+            <span id="recovery-card-value" hidden></span>
+            <span class="card-details"><span><small>Владелец</small>Участник клуба</span><span><small>Действует до</small>12/27</span></span>
+          </span>
+          <span class="card-face card-reverse" id="card-back" hidden>
+            <span class="card-stripe" aria-hidden="true"></span>
+            <span class="card-pin-label">PIN <strong id="card-back-pin"></strong></span>
+          </span>
+        </button>
+        <p class="card-hint" id="card-hint">Нажмите на карту, чтобы перевернуть</p>
+        <button class="button green" id="recovery-topup" type="button" hidden>Ввести PIN</button>
+        <button class="button gold" type="submit">Готово</button>
+      </form>
+    </dialog>
+
+    <dialog class="wheel-welcome club-dialog" id="topup-dialog" aria-labelledby="topup-title">
+      <form id="topup-form">
+        <h2 id="topup-title">Пополнение баланса</h2>
+        <label for="card-pin">PIN бонусной карты</label>
+        <input id="card-pin" type="text" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" required autocomplete="off">
+        <p class="error" id="topup-error" role="status"></p>
+        <button class="button gold" type="submit">Активировать</button>
+        <button class="button green" id="close-topup" type="button">Закрыть</button>
+      </form>
+    </dialog>
 
     <section class="screen wheel-screen" id="wheel" aria-label="Колесо удачи" hidden>
       <div class="wheel-layout">
@@ -59,7 +242,8 @@
         <p class="result" id="result" role="status"></p>
         <div class="stakes" id="stakes" role="group" aria-label="Ставка"></div>
         <button class="button gold spin" id="spin" type="button"></button>
-        <p class="coin-timer" id="coin-timer"></p>
+        <button class="button green" id="wheel-help" type="button">Связаться с поддержкой</button>
+        <button class="button gold" id="wheel-back" type="button">К испытаниям</button>
       </div>
     </section>
 
@@ -71,9 +255,10 @@
       </form>
     </dialog>
 
+    <button class="club-card recovery-card" id="recovery-card" type="button" aria-label="Спрятанная бонусная карта" hidden></button>
     <nav class="navigation" id="navigation" aria-label="Кабинет" hidden>
       <button type="button" data-tab="chat" aria-controls="chat">💬 Поддержка</button>
-      <button type="button" data-tab="wheel" aria-controls="wheel">🎡 Колесо</button>
+      <button type="button" data-tab="games" aria-controls="games">🎡 Испытания</button>
     </nav>
   </main>
 </body>

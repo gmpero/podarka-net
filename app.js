@@ -17,7 +17,7 @@ function newGame() {
   const seed = pick(CONFIG.CAPTCHA_SEEDS);
   return {
     currentScreen: "captcha", captchaDone: false, seed, draft: seed,
-    rulesShown: 1, balance: CONFIG.START_BALANCE, lastTick: Date.now(),
+    rulesShown: 1, balance: 0, ...newChallengeProgress(),
     spinCount: 0, jackpotDone: false, chatStep: 0, activeTab: "chat",
     modalShown: false, stake: "min", position: startPosition,
     pendingSpin: null, replyAt: null, nextPhraseAt: null, result: null
@@ -28,7 +28,15 @@ function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(CONFIG.STORAGE_KEY));
     if (saved && CONFIG.CAPTCHA_SEEDS.includes(saved.seed)) {
-      return { ...newGame(), ...saved };
+      if (saved.challengeProgress) return updatePrizeAttempts(saved);
+      // Legacy wheel wins had no gift number. Preserve captcha and the shared intro.
+      const introLimit = CONFIG.CHAT_SCRIPT_NO_JACKPOT.length - 1;
+      return {
+        ...newGame(), seed: saved.seed, draft: saved.draft, rulesShown: saved.rulesShown,
+        captchaDone: saved.captchaDone, currentScreen: saved.currentScreen,
+        chatStep: saved.jackpotDone ? introLimit : Math.min(saved.chatStep, introLimit),
+        stake: saved.stake
+      };
     }
   } catch {
     // A blocked storage provider or unreadable save still permits a new game.
@@ -168,7 +176,6 @@ $("captcha-form").addEventListener("submit", (event) => {
   if (passed === rules.length) {
     state.captchaDone = true;
     state.currentScreen = "cabinet";
-    state.lastTick = Date.now();
     save();
     renderScreen();
     $("composer").querySelector("button")?.focus();
@@ -181,7 +188,11 @@ $("captcha-form").addEventListener("submit", (event) => {
 });
 
 function chatScript() {
-  return state.jackpotDone ? CONFIG.CHAT_SCRIPT_WITH_JACKPOT : CONFIG.CHAT_SCRIPT_NO_JACKPOT;
+  const intro = CONFIG.CHAT_SCRIPT_NO_JACKPOT;
+  const number = giftNumber();
+  if (!number) return intro;
+  const [first, ...rest] = CONFIG.CHAT_SCRIPT_WITH_JACKPOT;
+  return [...intro, { ...first, userText: number }, ...rest];
 }
 
 function message(type, text, typing = false) {
@@ -215,14 +226,19 @@ function renderChat() {
   const log = $("chat-log");
   const composer = $("composer");
   const rows = [message("bot", CONFIG.TEXTS.CHAT_GREETING)];
-  const canGivePassword = state.jackpotDone && state.chatStep >= CONFIG.CHAT_MIN_MESSAGES_BEFORE_PASSWORD;
-  for (const entry of script.slice(0, state.chatStep)) {
+  const canGivePassword = state.numberSent && state.chatStep >= CONFIG.CHAT_SCRIPT_NO_JACKPOT.length + CONFIG.CHAT_MIN_MESSAGES_BEFORE_PASSWORD;
+  for (let index = 0; index <= state.chatStep; index++) {
+    for (const request of state.support.messages.filter(entry => entry.chatStep === index)) {
+      rows.push(message("user", request.userText), message("bot", request.botReply));
+    }
+    if (index === state.chatStep) break;
+    const entry = script[index];
     rows.push(message("user", entry.userText), message("bot", entry.botReply));
     if (entry.action === "givePassword" && canGivePassword) {
       rows.push(message("bot", CONFIG.TEXTS.FINAL.replace("[PASSWORD]", () => CONFIG.ARCHIVE_PASSWORD)));
     }
   }
-  const current = script[state.chatStep];
+  const current = state.support.pending ?? script[state.chatStep];
   if (current && state.replyAt !== null) {
     rows.push(message("user", current.userText), message("bot", "Печатает…", true));
   }
@@ -230,8 +246,12 @@ function renderChat() {
   log.scrollTop = log.scrollHeight;
 
   const lastAction = script[state.chatStep - 1]?.action;
-  if (lastAction === "redirectToWheel") {
-    composer.replaceChildren(button("Перейти к колесу", "button gold", () => selectTab("wheel")));
+  const support = $("support-request");
+  const request = supportRequest();
+  support.hidden = !request || state.replyAt !== null || state.nextPhraseAt !== null;
+  support.textContent = request?.userText ?? "";
+  if (lastAction === "unlockGames" && !current && !state.gamesVisited) {
+    composer.replaceChildren(button("Перейти к испытаниям", "button gold", () => selectTab("games")));
   } else if (lastAction === "givePassword" && canGivePassword) {
     const completed = document.createElement("p");
     completed.className = "completed";
@@ -245,13 +265,32 @@ function renderChat() {
     send.setAttribute("aria-label", "Отправить");
     phrase.disabled = send.disabled = waiting;
     composer.replaceChildren(phrase, send);
+  } else {
+    composer.replaceChildren();
   }
 }
 
 function sendMessage() {
+  if (state.replyAt !== null || state.nextPhraseAt !== null) return;
   const entry = chatScript()[state.chatStep];
-  if (!entry || state.replyAt !== null || state.nextPhraseAt !== null) return;
+  if (!entry) return;
+  if (state.chatStep === CONFIG.CHAT_SCRIPT_NO_JACKPOT.length) {
+    state.numberSent = true;
+  }
 
+  startReply();
+}
+
+function sendSupportRequest() {
+  if (state.replyAt !== null || state.nextPhraseAt !== null) return;
+  const request = supportRequest();
+  if (!request) return;
+  if (request.recoveryHint) state.recoveryHintUsed = true;
+  state.support.pending = { ...request, chatStep: state.chatStep };
+  startReply();
+}
+
+function startReply() {
   state.replyAt = Date.now() + CONFIG.CHAT_TYPING_DELAY_MS;
   save();
   renderChat();
@@ -261,11 +300,21 @@ function sendMessage() {
 function finishReply() {
   if (state.replyAt === null) return;
   clearTimeout(replyTimeout);
-  state.chatStep += 1;
-  state.nextPhraseAt = chatScript()[state.chatStep] ? Date.now() + CONFIG.CHAT_TYPING_DELAY_MS : null;
+  if (state.support.pending) {
+    const request = state.support.pending;
+    state.balance += request.coins;
+    if (request.recovery) state.recoveryReplies++;
+    state.support.messages.push(request);
+    state.support.pending = null;
+  } else {
+    if (chatScript()[state.chatStep]?.action === "unlockGames") state.gamesUnlocked = true;
+    state.chatStep += 1;
+  }
+  const needsPhrase = chatScript()[state.chatStep] || state.gamesUnlocked;
+  state.nextPhraseAt = needsPhrase ? Date.now() + CONFIG.CHAT_TYPING_DELAY_MS : null;
   state.replyAt = null;
   save();
-  if (state.activeTab === "chat") renderChat();
+  renderScreen();
   scheduleReply();
 }
 
@@ -285,67 +334,53 @@ function scheduleReply() {
   }
 }
 
-function creditCoins(now = Date.now()) {
-  if (!state.captchaDone || now < state.lastTick) return;
-  const minutes = Math.floor((now - state.lastTick) / CONFIG.MINUTE_MS);
-  if (minutes === 0) return;
-  state.balance += minutes * CONFIG.COINS_PER_MINUTE;
-  state.lastTick += minutes * CONFIG.MINUTE_MS;
-  save();
-}
-
 function renderWheel() {
   const running = state.pendingSpin !== null;
   const selected = stakes.find((option) => option.id === state.stake);
   $("balance").textContent = state.balance;
-  $("attempts").textContent = `${state.spinCount} / ?${state.jackpotDone ? " · 🎉" : ""}`;
+  renderAttempts($("attempts"), "wheel", state.pendingSpin?.number ?? state.spinCount);
+  $("wheel-help").hidden = state.cardActivated && state.balance >= CONFIG.MIN_STAKE;
   for (const [index, element] of [...$("stakes").children].entries()) {
     const option = stakes[index];
     element.setAttribute("aria-pressed", String(option.id === state.stake));
-    element.disabled = running || option.amount() > state.balance || option.amount() === 0;
+    element.disabled = running || !canPlay(option.amount());
   }
-  $("spin").disabled = running || selected.amount() > state.balance || selected.amount() === 0;
+  $("spin").disabled = running || !canPlay(selected.amount());
   const label = state.jackpotDone ? CONFIG.POST_JACKPOT_SPIN_LABEL : CONFIG.SPIN_BUTTON_LABELS[state.spinCount];
-  $("spin").textContent = running ? "Колесо крутится…" : label;
-  const resultText = running ? "Ждём остановки колеса" : state.result?.text ?? "Выберите ставку и крутите колесо";
+  $("spin").textContent = running ? "Колесо крутится…" : `${label} · ${selected.amount()} монет`;
+  const resultText = running ? "Ждём остановки колеса" : state.result?.text ?? (!state.cardActivated ? "Сначала активируйте бонусную карту." : "Выберите ставку и крутите колесо");
   if ($("result").textContent !== resultText) $("result").textContent = resultText;
   $("result").dataset.outcome = running ? "" : state.result?.outcome ?? "";
 }
 
-function updateCoinTimer() {
-  const elapsed = Math.max(0, Date.now() - state.lastTick);
-  const seconds = Math.max(0, Math.ceil((CONFIG.MINUTE_MS - elapsed) / 1000));
-  $("coin-timer").textContent = `+${CONFIG.COINS_PER_MINUTE} монет через ${seconds} с`;
-}
-
 function rollOutcome(spinNumber, stakeId) {
-  if (spinNumber === CONFIG.FORCE_LOSE_SPIN) return "lose";
-  if (spinNumber === CONFIG.JACKPOT_SPIN) return "jackpot";
+  if (isPrizeAttempt("wheel", spinNumber)) return "jackpot";
 
+  if ("wheel" in state.digits) return postPrizeWin() ? "win" : "lose";
   const roll = Math.random();
-  if (state.jackpotDone) return roll < CONFIG.POST_JACKPOT_WIN_CHANCE ? "win" : "lose";
   if (stakeId === "min" && roll < CONFIG.BONUS_CHANCE_MIN) return "bonus";
   const chance = { min: CONFIG.WIN_CHANCE_MIN, mid: CONFIG.WIN_CHANCE_MID, all: CONFIG.WIN_CHANCE_ALL }[stakeId];
   return roll < chance ? "win" : "lose";
 }
 
-function resultText(outcome, number, stakeId) {
+function resultText(outcome, stakeId, amount, attempt) {
   const texts = CONFIG.TEXTS;
-  if (number === CONFIG.FORCE_LOSE_SPIN) return pick(texts.SPIN_49);
-  if (outcome === "jackpot") return pick(texts.JACKPOT);
-  if (outcome === "win") return texts.WIN;
-  if (outcome === "bonus") return texts.BONUS;
-  if (state.jackpotDone) return pick(texts.AFTER_JACKPOT);
-  if (stakeId === "all") return pick(texts.LOSE_ALL);
-  return stakeId === "mid" ? texts.LOSE_MID : texts.LOSE_MIN;
+  const lines = CONFIG.RESULT_LINES.wheel[outcome];
+  if (outcome === "jackpot") return pick([...lines, ...texts.JACKPOT]);
+  const special = specialResultLine("wheel", attempt);
+  if (outcome === "win") return `+${Math.floor(amount * CONFIG.WIN_MULTIPLIER)} монет. ${special ?? pick(lines)}`;
+  if (outcome === "bonus") return `+${CONFIG.BONUS_COINS} монета. ${pick(lines)}`;
+  const classic = state.jackpotDone ? texts.AFTER_JACKPOT
+    : stakeId === "all" ? texts.LOSE_ALL
+    : [stakeId === "mid" ? texts.LOSE_MID : texts.LOSE_MIN];
+  return special ?? pick([...lines, ...classic]);
 }
 
 function spin() {
   if (state.pendingSpin) return;
-  creditCoins();
   const option = stakes.find((item) => item.id === state.stake);
   const amount = option.amount();
-  if (amount <= 0 || amount > state.balance) return;
+  if (!canPlay(amount)) return;
 
   const number = state.spinCount + 1;
   const outcome = rollOutcome(number, option.id);
@@ -354,8 +389,8 @@ function spin() {
   state.balance -= amount;
   // Store the debit, outcome and deadline together so a reload cannot reroll a stake.
   state.pendingSpin = {
-    amount, number, outcome, position, endAt: Date.now() + CONFIG.SPIN_DURATION_MS,
-    text: resultText(outcome, number, option.id)
+    amount, number, outcome, position, allIn: option.id === "all", endAt: Date.now() + CONFIG.SPIN_DURATION_MS,
+    text: resultText(outcome, option.id, amount, number)
   };
   save();
   renderWheel();
@@ -373,16 +408,13 @@ function finishSpin() {
   if (outcome === "bonus") state.balance += CONFIG.BONUS_COINS;
   if (outcome === "jackpot") {
     state.jackpotDone = true;
-    state.chatStep = 0;
-    state.replyAt = null;
-    state.nextPhraseAt = null;
-    clearTimeout(replyTimeout);
-    if (state.activeTab === "chat") renderChat();
+    awardDigit("wheel");
   }
   state.spinCount = number;
   state.position = position;
-  state.result = { outcome, text };
+  state.result = { outcome, text: outcome === "jackpot" ? `${text} Вторая цифра: ${state.digits.wheel}.` : text };
   state.pendingSpin = null;
+  if (outcome === "lose" && pending.allIn) handleAllInLoss();
   save();
 
   setWheelPosition(position);
@@ -390,7 +422,7 @@ function finishSpin() {
   arrow.classList.remove("bounce");
   void arrow.offsetWidth;
   arrow.classList.add("bounce");
-  renderWheel();
+  renderScreen();
 }
 
 function setWheelPosition(position) {
@@ -451,24 +483,31 @@ function initWheel() {
 function renderScreen() {
   const cabinet = state.currentScreen === "cabinet";
   $("captcha").hidden = cabinet;
-  $("chat").hidden = !cabinet || state.activeTab !== "chat";
-  $("wheel").hidden = !cabinet || state.activeTab !== "wheel";
-  $("navigation").hidden = !cabinet;
+  const tab = cabinet && state.gamesUnlocked ? state.activeTab : "chat";
+  $("chat").hidden = !cabinet || tab !== "chat";
+  $("wheel").hidden = !cabinet || tab !== "wheel";
+  $("games").hidden = !cabinet || tab !== "games";
+  $("challenge").hidden = !cabinet || !["slot", "boxes", "scratch"].includes(tab);
+  $("navigation").hidden = !cabinet || !state.gamesUnlocked;
+  renderRecoveryCard(cabinet ? tab : "captcha");
   for (const tab of $("navigation").querySelectorAll("[data-tab]")) {
-    if (tab.dataset.tab === state.activeTab) tab.setAttribute("aria-current", "page");
+    if (tab.dataset.tab === state.activeTab || (tab.dataset.tab === "games" && state.activeTab !== "chat")) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
   }
   if (!cabinet) return;
-  if (state.activeTab === "chat") renderChat();
-  else {
+  if (tab === "chat") renderChat();
+  else if (tab === "games") renderGames();
+  else if (tab === "wheel") {
     renderWheel();
-    updateCoinTimer();
     const welcome = $("wheel-welcome");
     if (!state.modalShown && !welcome.open) welcome.showModal();
-  }
+  } else renderChallenge(tab);
 }
 
 function selectTab(tab) {
+  if (!state.captchaDone || (tab !== "chat" && !state.gamesUnlocked)) return;
+  if (GAME_IDS.includes(tab)) state.support.game = tab;
+  if (tab === "games") state.gamesVisited = true;
   state.activeTab = tab;
   save();
   renderScreen();
@@ -480,6 +519,7 @@ function reset() {
   wheelSound.pause();
   clearTimeout(replyTimeout);
   $("arrow").classList.remove("bounce");
+  cancelChallengeAnimation();
   state = newGame();
   initCaptcha();
   setWheelPosition(state.position);
@@ -496,6 +536,7 @@ $("wheel-welcome").addEventListener("close", () => {
 });
 $("reset").addEventListener("click", reset);
 $("spin").addEventListener("click", spin);
+$("support-request").addEventListener("click", sendSupportRequest);
 renderSoundToggle();
 $("sound-toggle").addEventListener("click", toggleSound);
 document.querySelector(".game").addEventListener("click", (event) => {
@@ -505,25 +546,17 @@ $("captcha-input").addEventListener("keydown", startAudio);
 
 initCaptcha();
 initWheel();
+initChallenges();
 setWheelPosition(state.position);
-creditCoins();
 save();
 renderScreen();
 resumeSpin();
 scheduleReply();
 
-function updateClock() {
-  const previousBalance = state.balance;
-  creditCoins();
-  if (state.activeTab === "wheel" && state.captchaDone) {
-    if (previousBalance !== state.balance) renderWheel();
-    updateCoinTimer();
-  }
-}
-setInterval(updateClock, 1000);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
-  updateClock();
   if (state.pendingSpin?.endAt <= Date.now()) finishSpin();
   scheduleReply();
 });
+
+document.dispatchEvent(new Event("game-ready"));
