@@ -19,7 +19,7 @@ function newGame() {
     currentScreen: "captcha", captchaDone: false, seed, draft: seed,
     rulesShown: 1, balance: 0, ...newChallengeProgress(),
     spinCount: 0, jackpotDone: false, chatStep: 0, activeTab: "chat",
-    modalShown: false, stake: "min", position: startPosition,
+    gameWelcomesShown: {}, stake: "min", position: startPosition,
     pendingSpin: null, replyAt: null, nextPhraseAt: null, result: null
   };
 }
@@ -28,7 +28,10 @@ function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(CONFIG.STORAGE_KEY));
     if (saved && CONFIG.CAPTCHA_SEEDS.includes(saved.seed)) {
-      if (saved.challengeProgress) return updatePrizeAttempts(saved);
+      if (saved.challengeProgress) {
+        saved.gameWelcomesShown ??= saved.modalShown ? { wheel: true } : {};
+        return updatePrizeAttempts(saved);
+      }
       // Legacy wheel wins had no gift number. Preserve captcha and the shared intro.
       const introLimit = CONFIG.CHAT_SCRIPT_NO_JACKPOT.length - 1;
       return {
@@ -50,16 +53,25 @@ let spinTimeout;
 let replyTimeout;
 
 const soundStorageKey = `${CONFIG.STORAGE_KEY}:sound`;
-let soundEnabled = true;
+let musicEnabled = true;
+let effectsEnabled = true;
 try {
-  soundEnabled = localStorage.getItem(soundStorageKey) !== "off";
+  const fallback = localStorage.getItem(soundStorageKey) ?? "on";
+  musicEnabled = (localStorage.getItem(`${soundStorageKey}:music`) ?? fallback) !== "off";
+  effectsEnabled = (localStorage.getItem(`${soundStorageKey}:effects`) ?? fallback) !== "off";
 } catch {
   // Sound can still be switched off for the current session.
 }
 
-const music = new Audio("assets/holiday-loop.wav");
+const music = new Audio("assets/club-stride-dynamic.wav");
 music.loop = true;
 const wheelSound = new Audio("assets/wheel-spin.wav");
+const slotSound = new Audio("assets/slot-spin.wav");
+slotSound.volume = .6;
+const scratchSound = new Audio("assets/scratch-foil.wav");
+scratchSound.volume = .4;
+const giftSound = new Audio("assets/gift-open.wav");
+giftSound.volume = .65;
 wheelSound.preload = "auto";
 const wheelSoundDuration = 5;
 
@@ -70,7 +82,7 @@ function playAudio(track) {
 
 function playWheelSound() {
   const pending = state.pendingSpin;
-  if (!soundEnabled || !pending || !wheelSound.paused) return;
+  if (!effectsEnabled || !pending || !wheelSound.paused) return;
   const remaining = pending.endAt - Date.now();
   if (remaining <= 0) return;
   const rate = wheelSoundDuration * 1000 / CONFIG.SPIN_DURATION_MS;
@@ -80,32 +92,31 @@ function playWheelSound() {
 }
 
 function startAudio() {
-  if (!soundEnabled) return;
-  if (music.paused) playAudio(music);
+  if (musicEnabled && music.paused) playAudio(music);
   playWheelSound();
 }
 
 function renderSoundToggle() {
-  const toggle = $("sound-toggle");
-  toggle.textContent = soundEnabled ? "🔊" : "🔇";
-  toggle.title = soundEnabled ? "Выключить звук" : "Включить звук";
-  toggle.setAttribute("aria-pressed", String(soundEnabled));
+  $("sound-toggle").textContent = musicEnabled || effectsEnabled ? "🔊" : "🔇";
+  $("music-enabled").checked = musicEnabled;
+  $("effects-enabled").checked = effectsEnabled;
 }
 
-function toggleSound() {
-  soundEnabled = !soundEnabled;
+function updateSoundSettings() {
+  musicEnabled = $("music-enabled").checked;
+  effectsEnabled = $("effects-enabled").checked;
   try {
-    localStorage.setItem(soundStorageKey, soundEnabled ? "on" : "off");
+    localStorage.setItem(`${soundStorageKey}:music`, musicEnabled ? "on" : "off");
+    localStorage.setItem(`${soundStorageKey}:effects`, effectsEnabled ? "on" : "off");
   } catch {
     // Keep the in-memory preference when storage is unavailable.
   }
   renderSoundToggle();
-  if (soundEnabled) {
-    startAudio();
-  } else {
-    music.pause();
-    wheelSound.pause();
+  if (!musicEnabled) music.pause();
+  if (!effectsEnabled) {
+    for (const track of [wheelSound, slotSound, scratchSound, giftSound]) track.pause();
   }
+  startAudio();
 }
 
 function save() {
@@ -243,16 +254,13 @@ function renderChat() {
     rows.push(message("user", current.userText), message("bot", "Печатает…", true));
   }
   log.replaceChildren(...rows);
-  log.scrollTop = log.scrollHeight;
 
   const lastAction = script[state.chatStep - 1]?.action;
   const support = $("support-request");
   const request = supportRequest();
   support.hidden = !request || state.replyAt !== null || state.nextPhraseAt !== null;
   support.textContent = request?.userText ?? "";
-  if (lastAction === "unlockGames" && !current && !state.gamesVisited) {
-    composer.replaceChildren(button("Перейти к испытаниям", "button gold", () => selectTab("games")));
-  } else if (lastAction === "givePassword" && canGivePassword) {
+  if (lastAction === "givePassword" && canGivePassword) {
     const completed = document.createElement("p");
     completed.className = "completed";
     completed.textContent = "Квест пройден 🎄";
@@ -268,6 +276,7 @@ function renderChat() {
   } else {
     composer.replaceChildren();
   }
+  log.scrollTop = log.scrollHeight;
 }
 
 function sendMessage() {
@@ -286,6 +295,7 @@ function sendSupportRequest() {
   const request = supportRequest();
   if (!request) return;
   if (request.recoveryHint) state.recoveryHintUsed = true;
+  if (request.welcomeHint) state.welcomeHintUsed = true;
   state.support.pending = { ...request, chatStep: state.chatStep };
   startReply();
 }
@@ -480,6 +490,21 @@ function initWheel() {
   })));
 }
 
+function showGameWelcome(tab) {
+  const dialog = $("game-welcome");
+  if (dialog.open && dialog.dataset.game !== tab) dialog.close();
+  const welcome = CONFIG.GAME_WELCOMES[tab];
+  if (!welcome || dialog.open || state.gameWelcomesShown[tab] || !$("startup-loader").hidden) return;
+  const [title, note, enter] = welcome;
+  $("game-welcome-title").textContent = title;
+  $("game-welcome-note").textContent = note;
+  $("game-welcome-enter").textContent = enter;
+  dialog.dataset.game = tab;
+  dialog.showModal();
+  state.gameWelcomesShown[tab] = true;
+  save();
+}
+
 function renderScreen() {
   const cabinet = state.currentScreen === "cabinet";
   $("captcha").hidden = cabinet;
@@ -494,20 +519,20 @@ function renderScreen() {
     if (tab.dataset.tab === state.activeTab || (tab.dataset.tab === "games" && state.activeTab !== "chat")) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
   }
-  if (!cabinet) return;
+  if (!cabinet) {
+    showGameWelcome("captcha");
+    return;
+  }
   if (tab === "chat") renderChat();
   else if (tab === "games") renderGames();
-  else if (tab === "wheel") {
-    renderWheel();
-    const welcome = $("wheel-welcome");
-    if (!state.modalShown && !welcome.open) welcome.showModal();
-  } else renderChallenge(tab);
+  else if (tab === "wheel") renderWheel();
+  else renderChallenge(tab);
+  showGameWelcome(tab);
 }
 
 function selectTab(tab) {
   if (!state.captchaDone || (tab !== "chat" && !state.gamesUnlocked)) return;
   if (GAME_IDS.includes(tab)) state.support.game = tab;
-  if (tab === "games") state.gamesVisited = true;
   state.activeTab = tab;
   save();
   renderScreen();
@@ -530,17 +555,26 @@ function reset() {
 for (const tab of $("navigation").querySelectorAll("[data-tab]")) {
   tab.addEventListener("click", () => selectTab(tab.dataset.tab));
 }
-$("wheel-welcome").addEventListener("close", () => {
-  state.modalShown = true;
-  save();
+document.addEventListener("game-visible", () => {
+  if (state.captchaDone && state.gamesUnlocked) showGameWelcome(state.activeTab);
 });
 $("reset").addEventListener("click", reset);
 $("spin").addEventListener("click", spin);
 $("support-request").addEventListener("click", sendSupportRequest);
 renderSoundToggle();
-$("sound-toggle").addEventListener("click", toggleSound);
+$("music-enabled").addEventListener("change", updateSoundSettings);
+$("effects-enabled").addEventListener("change", updateSoundSettings);
+$("sound-settings").addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    $("sound-settings").open = false;
+    $("sound-toggle").focus();
+  }
+});
 document.querySelector(".game").addEventListener("click", (event) => {
-  if (!event.target.closest("#sound-toggle")) startAudio();
+  if (!event.target.closest("#sound-settings")) {
+    $("sound-settings").open = false;
+    startAudio();
+  }
 });
 $("captcha-input").addEventListener("keydown", startAudio);
 

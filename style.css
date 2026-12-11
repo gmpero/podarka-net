@@ -52,7 +52,33 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
   font-size: 1.35rem;
   line-height: 1;
 }
-.sound-toggle { font-size: 1rem; }
+.sound-settings { position: relative; z-index: 6; }
+.sound-toggle { display: grid; place-items: center; cursor: pointer; list-style: none; font-size: 1rem; }
+.sound-toggle::-webkit-details-marker { display: none; }
+.sound-toggle:focus-visible { outline: 3px solid #ffe375; outline-offset: 3px; }
+.sound-options {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 172px;
+  padding: 5px 9px;
+  border: 1px solid #bd8ce5;
+  border-radius: 14px;
+  background: #351b54;
+  box-shadow: 0 5px 14px #17092699;
+  font-size: .9rem;
+}
+.sound-options label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding-inline: 6px;
+  cursor: pointer;
+}
+.sound-options label + label { border-top: 1px solid #bd8ce54d; }
+.sound-options input { width: 19px; height: 19px; margin: 0; accent-color: #ffce67; }
 .screen { flex: 1; min-width: 0; min-height: 0; }
 .captcha-screen, .wheel-screen { overflow: hidden auto; }
 .captcha-screen { display: flex; padding: clamp(47px, 9vw, 73px) 19px max(22px, env(safe-area-inset-bottom)); }
@@ -120,7 +146,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
 .green { --edge: #22571d; background: linear-gradient(#92d834, #39971c); color: #fff; text-shadow: 0 2px #245b17; }
 .gold { --edge: #a35914; background: linear-gradient(#ffe269, #ffad1a); color: #4d1c09; }
 .chat-screen { display: flex; flex-direction: column; }
-.chat-log { flex: 1; min-width: 0; overflow: hidden auto; padding: 18px 13px 9px; scrollbar-width: thin; }
+.chat-log { flex: 1; min-width: 0; min-height: 0; overflow: hidden auto; padding: 18px 13px 12px; scrollbar-width: thin; }
 .message { display: flex; align-items: flex-end; gap: 8px; margin: 0 0 12px; }
 .message img { width: 43px; height: 43px; border: 2px solid #f9c5ff; border-radius: 50%; object-fit: cover; background: #6746a1; box-shadow: 0 2px 4px #180925; }
 .bubble {
@@ -250,7 +276,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
 .wheel-welcome p { margin: 10px 0 17px; font-size: .79rem; }
 .wheel-welcome .button { min-width: 145px; }
 
-.support-request { align-self: center; margin: 3px 12px; min-height: 44px; font-size: 1rem; }
+.support-request { flex: none; align-self: center; margin: 6px 12px 12px; min-height: 44px; font-size: 1rem; }
 .challenge-screen { display: flex; overflow: hidden auto; padding: 28px 18px 14px; }
 .challenge-panel {
   position: relative;

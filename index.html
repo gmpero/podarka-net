@@ -115,8 +115,15 @@
         document.addEventListener("game-ready", resolve, { once: true });
       });
       const preview = new URLSearchParams(location.search).get("loader") === "preview";
+      const introKey = "podarka-net:startup-seen";
+      let firstVisit = true;
+      try {
+        firstVisit = localStorage.getItem(introKey) !== "1";
+      } catch {
+        // Storage can be unavailable in private or restricted contexts.
+      }
       const displayTime = new Promise(resolve => {
-        setTimeout(resolve, preview ? 10500 : 650);
+        setTimeout(resolve, preview ? 10500 : firstVisit ? 12000 : 0);
       });
       const slowTimer = setTimeout(() => {
         clearInterval(timer);
@@ -124,10 +131,18 @@
         line.removeAttribute("aria-hidden");
       }, 20000);
       Promise.all([styleReady, backgroundReady, gameReady, displayTime]).then(() => {
+        if (!preview && firstVisit) {
+          try {
+            localStorage.setItem(introKey, "1");
+          } catch {
+            // A blocked storage provider does not prevent the game from starting.
+          }
+        }
         clearInterval(timer);
         clearTimeout(slowTimer);
         document.documentElement.classList.remove("booting");
         loader.hidden = true;
+        document.dispatchEvent(new Event("game-visible"));
       });
     })();
   </script>
@@ -136,7 +151,13 @@
     <header class="topbar">
       <strong>Подарка<span>.нет</span></strong>
       <div class="topbar-actions">
-        <button class="sound-toggle" id="sound-toggle" type="button" aria-label="Звук" aria-pressed="true" title="Выключить звук">🔊</button>
+        <details class="sound-settings" id="sound-settings">
+          <summary class="sound-toggle" id="sound-toggle" aria-label="Настройки звука" title="Настройки звука">🔊</summary>
+          <div class="sound-options">
+            <label><span>Музыка</span><input id="music-enabled" type="checkbox" checked></label>
+            <label><span>Эффекты</span><input id="effects-enabled" type="checkbox" checked></label>
+          </div>
+        </details>
         <button class="reset" id="reset" type="button" aria-label="Сбросить игру" title="Сбросить игру">↺</button>
       </div>
     </header>
@@ -247,11 +268,11 @@
       </div>
     </section>
 
-    <dialog class="wheel-welcome" id="wheel-welcome" aria-labelledby="wheel-welcome-title" aria-describedby="wheel-welcome-note">
+    <dialog class="wheel-welcome" id="game-welcome" aria-labelledby="game-welcome-title" aria-describedby="game-welcome-note">
       <form method="dialog">
-        <h2 id="wheel-welcome-title">Чем больше ставишь, тем больше выигрываешь!</h2>
-        <p id="wheel-welcome-note">Результат не гарантируется. При крупной ставке дырявый носок остаётся того же размера.</p>
-        <button class="button gold" type="submit" autofocus>К колесу</button>
+        <h2 id="game-welcome-title"></h2>
+        <p id="game-welcome-note"></p>
+        <button class="button gold" id="game-welcome-enter" type="submit" autofocus></button>
       </form>
     </dialog>
 

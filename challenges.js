@@ -37,6 +37,38 @@ const SLOT_SYMBOLS = {
 };
 const SLOT_REEL_SYMBOLS = Object.keys(SLOT_SYMBOLS);
 const SLOT_WIN_SYMBOLS = SLOT_REEL_SYMBOLS.filter(symbol => symbol !== "bomb");
+const SCRATCH_ART_NAMES = { bell: "Колокольчик", candy: "Леденец-трость" };
+const SCRATCH_SYMBOLS = ["win", "bonus", "lose", "red-bauble", "green-bauble", ...Object.keys(SCRATCH_ART_NAMES)];
+const BOX_LOSS_ITEMS = {
+  "broken-bauble": {
+    name: "Сломанная ёлочная игрушка",
+    lines: [
+      "Была круглой до передачи в службу доставки.",
+      "Ёлочный шар. Одна сторона уже распакована.",
+      "Игрушка целая. Если смотреть строго сзади.",
+      "Шар с окошком. Елка просила вид на комнату."
+    ]
+  },
+  mandarin: {
+    name: "Огрызок мандарина",
+    lines: [
+      "Ваш мандарин. Отдел качества попробовал почти весь.",
+      "Последние две дольки. Остальные ушли на корпоратив.",
+      "Мандарин с пробегом. Предыдущий владелец доволен.",
+      "Подарок открыт до вас. Мандарин тоже."
+    ]
+  },
+  receipt: {
+    name: "Скомканный чек",
+    lines: [
+      "О, вам выпал чек. Осталось только его выкинуть.",
+      "По чеку подарок был. На этом след теряется.",
+      "Чек на память о том, как вы ничего не выиграли.",
+      "Сохраните чек. По нему можно вернуть чек."
+    ]
+  }
+};
+const BOX_LOSS_SYMBOLS = ["lose", ...Object.keys(BOX_LOSS_ITEMS)];
 let challengeTimeout;
 let slotAnimation;
 
@@ -51,7 +83,7 @@ function newChallengeProgress() {
     recoverySupport: false,
     recoveryReplies: 0,
     recoveryHintUsed: false,
-    gamesVisited: false,
+    welcomeHintUsed: false,
     cardActivated: false,
     numberSent: false,
     digits: {},
@@ -80,7 +112,8 @@ function updatePrizeAttempts(saved) {
   saved.recoverySupport ??= false;
   saved.recoveryReplies ??= 0;
   saved.recoveryHintUsed ??= saved.support.messages.some(message => message.userText === "Куда делись мои монеты?");
-  saved.gamesVisited ??= ["games", ...GAME_IDS].includes(saved.activeTab) || saved.cardFound || saved.cardActivated;
+  saved.welcomeHintUsed ??= [saved.support.pending, ...saved.support.messages]
+    .some(message => message?.userText === "Где мне искать бонусную карту?");
   const pendingPrizes = {
     wheel: saved.pendingSpin?.outcome === "jackpot",
     slot: saved.slot.round?.outcome === "jackpot",
@@ -168,8 +201,10 @@ function renderRecoveryCard(tab) {
 function supportRequest() {
   if (!state.gamesUnlocked) return null;
   if (!state.cardActivated) {
+    if (state.welcomeHintUsed) return null;
     return {
       coins: 0,
+      welcomeHint: true,
       userText: "Где мне искать бонусную карту?",
       botReply: "Проверьте края панели с испытаниями. Наш сотрудник сказал, что положил карту «под список», и ушёл на обед."
     };
@@ -330,10 +365,14 @@ function initChallenges() {
 
 function symbolIcon(symbol) {
   const img = new Image();
-  const slotLabel = SLOT_SYMBOLS[symbol];
-  img.src = `assets/${slotLabel ? "slot" : "icon"}-${symbol}.png`;
-  img.alt = slotLabel ?? SYMBOL_NAMES[symbol];
+  const prefix = BOX_LOSS_ITEMS[symbol] ? "box" : SCRATCH_ART_NAMES[symbol] ? "scratch" : SLOT_SYMBOLS[symbol] ? "slot" : "icon";
+  img.src = `assets/${prefix}-${symbol}.png`;
+  img.alt = symbolName(symbol);
   return img;
+}
+
+function symbolName(symbol) {
+  return BOX_LOSS_ITEMS[symbol]?.name ?? SCRATCH_ART_NAMES[symbol] ?? SLOT_SYMBOLS[symbol] ?? SYMBOL_NAMES[symbol];
 }
 
 function renderAttempts(element, id, count) {
@@ -441,11 +480,9 @@ function spinSlot() {
     symbols[2] = pick(SLOT_REEL_SYMBOLS.filter(symbol => symbol !== symbols[0]));
   }
   save();
-  if (soundEnabled && !state.pendingSpin) {
-    const sound = wheelSound.cloneNode();
-    sound.volume = 0.6;
-    playAudio(sound);
-    setTimeout(() => sound.pause(), 850);
+  if (effectsEnabled) {
+    slotSound.currentTime = 0;
+    playAudio(slotSound);
   }
   renderChallenge("slot");
   resumeChallengeAnimation();
@@ -454,6 +491,7 @@ function spinSlot() {
 function cancelChallengeAnimation() {
   clearTimeout(challengeTimeout);
   clearInterval(slotAnimation);
+  slotSound.pause();
 }
 
 function resumeChallengeAnimation() {
@@ -461,6 +499,7 @@ function resumeChallengeAnimation() {
   if (!round?.endAt) return;
   challengeTimeout = setTimeout(() => {
     clearInterval(slotAnimation);
+    slotSound.pause();
     const payout = round.outcome === "win" ? Math.floor(round.amount * CONFIG.WIN_MULTIPLIER) : 0;
     state.balance += payout;
     round.result = challengeResultLine("slot", round.outcome, state.slot.attempts, payout);
@@ -473,6 +512,10 @@ function resumeChallengeAnimation() {
 
 function drawBox(index) {
   if (state.boxes.round || !canPlay(CONFIG.BOX_COST)) return;
+  if (effectsEnabled) {
+    giftSound.currentTime = 0;
+    playAudio(giftSound);
+  }
   state.balance -= CONFIG.BOX_COST;
   const attempt = ++state.boxes.attempts;
   const prizes = ["win", "lose", "bonus"];
@@ -486,11 +529,16 @@ function drawBox(index) {
     [contents[index], contents[prizeIndex]] = [contents[prizeIndex], contents[index]];
   }
   const chosen = contents[index];
+  const displayed = contents.map(symbol => symbol === "lose" ? pick(BOX_LOSS_SYMBOLS) : symbol);
+  const item = BOX_LOSS_ITEMS[displayed[index]];
   const payout = chosen === "win" ? Math.floor(CONFIG.BOX_COST * CONFIG.WIN_MULTIPLIER) : 0;
   state.balance += payout;
   state.boxes.round = {
-    contents, index,
-    result: challengeResultLine("boxes", chosen, attempt, payout)
+    contents: displayed,
+    index,
+    result: item
+      ? specialResultLine("boxes", attempt) ?? pick(item.lines)
+      : challengeResultLine("boxes", chosen, attempt, payout)
   };
   save();
   renderChallenge("boxes");
@@ -503,7 +551,7 @@ function renderBoxes(play, round) {
   boxes.className = "box-grid";
   for (let index = 0; index < 3; index++) {
     const box = button("", "gift-box", () => drawBox(index));
-    box.setAttribute("aria-label", `Коробка ${index + 1}${round ? `: ${SYMBOL_NAMES[round.contents[index]]}` : ""}`);
+    box.setAttribute("aria-label", `Коробка ${index + 1}${round ? `: ${symbolName(round.contents[index])}` : ""}`);
     const body = new Image();
     body.className = "box-body";
     body.src = "assets/gift-box-body.png";
@@ -556,7 +604,7 @@ function buyScratch() {
 }
 
 function scratchSymbols(attempt) {
-  const regular = ["win", "bonus", "lose"];
+  const regular = SCRATCH_SYMBOLS;
   const symbols = Array.from({ length: 6 }, () => pick(regular));
   if (isPrizeAttempt("scratch", attempt)) {
     for (let count = 0; count < 3; count++) {
@@ -567,7 +615,10 @@ function scratchSymbols(attempt) {
   }
   const win = "scratch" in state.digits ? postPrizeWin() : Math.random() < CONFIG.SCRATCH_WIN_CHANCE;
   if (win) symbols.fill(pick(regular), 0, 3);
-  else symbols.splice(0, symbols.length, ...regular, ...regular);
+  else {
+    const pool = [...regular, ...regular];
+    return symbols.map(() => pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  }
   for (let index = symbols.length - 1; index > 0; index--) {
     const other = Math.floor(Math.random() * (index + 1));
     [symbols[index], symbols[other]] = [symbols[other], symbols[index]];
@@ -580,12 +631,12 @@ function revealScratch(index, cell) {
   if (!round || round.revealed.includes(index)) return;
   round.revealed.push(index);
   cell.querySelector("canvas")?.remove();
-  cell.setAttribute("aria-label", SYMBOL_NAMES[round.symbols[index]]);
+  cell.setAttribute("aria-label", symbolName(round.symbols[index]));
   if (round.revealed.length === round.symbols.length) {
     const count = symbol => round.symbols.filter(item => item === symbol).length;
     if (count("jackpot") >= 3) {
       round.result = challengeResultLine("scratch", "jackpot", state.scratch.attempts);
-    } else if (count("win") >= 3 || count("bonus") >= 3 || count("lose") >= 3) {
+    } else if (SCRATCH_SYMBOLS.some(symbol => count(symbol) >= 3)) {
       const payout = Math.floor(CONFIG.SCRATCH_COST * CONFIG.WIN_MULTIPLIER);
       state.balance += payout;
       round.result = challengeResultLine("scratch", "win", state.scratch.attempts, payout);
@@ -623,7 +674,7 @@ function renderScratch(play, round) {
     });
     cell.dataset.index = index;
     cell.disabled = !round;
-    cell.setAttribute("aria-label", revealed ? SYMBOL_NAMES[symbol] : `Стереть ячейку ${index + 1}`);
+    cell.setAttribute("aria-label", revealed ? symbolName(symbol) : `Стереть ячейку ${index + 1}`);
     if (symbol) {
       const icon = symbolIcon(symbol);
       icon.alt = "";
@@ -662,8 +713,6 @@ function scratchFoil() {
 }
 
 function bindScratchGesture(grid) {
-  const scratchSound = new Audio("assets/scratch-foil.wav");
-  scratchSound.volume = .4;
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   let lastFeedback = -Infinity;
   let pointerId;
@@ -672,7 +721,7 @@ function bindScratchGesture(grid) {
     const now = performance.now();
     if (now - lastFeedback < 95) return;
     lastFeedback = now;
-    if (soundEnabled && scratchSound.paused) playAudio(scratchSound);
+    if (effectsEnabled && scratchSound.paused) playAudio(scratchSound);
     if (reducedMotion.matches) return;
     const bounds = cell.getBoundingClientRect();
     const flake = document.createElement("span");
