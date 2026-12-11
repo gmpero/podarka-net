@@ -363,9 +363,6 @@ function initChallenges() {
       $("club-balance").animate([{ transform: "scale(1.12)" }, { transform: "scale(1)" }], 350);
     }
   });
-  for (const id of ["wheel-back", "back-to-games"]) {
-    $(id).addEventListener("click", () => selectTab("games"));
-  }
   for (const id of ["return-with-number", "wheel-help", "challenge-help"]) {
     $(id).addEventListener("click", () => selectTab("chat"));
   }
@@ -399,11 +396,7 @@ function renderChallenge(id) {
   renderAttempts($("challenge-attempts"), id, state[id].attempts);
   $("challenge-balance").textContent = `${state.balance} монет`;
   const help = $("challenge-help");
-  const back = $("back-to-games");
   help.hidden = state.cardActivated && state.balance >= minimumCost(id);
-  if (id === "slot" && help.nextElementSibling !== back) {
-    back.before(help);
-  }
   const play = $("challenge-play");
   const result = $("challenge-result");
   const round = state[id].round;
@@ -627,9 +620,7 @@ function renderBoxes(play, round) {
 function renderFixedCost(amount) {
   const cost = document.createElement("div");
   cost.className = "stakes fixed-cost";
-  const help = $("challenge-help");
-  if (help.hidden) cost.textContent = `Стоимость попытки · ${amount} монет`;
-  cost.append(help);
+  cost.textContent = `Стоимость попытки · ${amount} монет`;
   return cost;
 }
 
@@ -687,8 +678,6 @@ function revealScratch(index, cell) {
     renderAttempts($("challenge-attempts"), "scratch", state.scratch.attempts);
     $("challenge-balance").textContent = `${state.balance} монет`;
     $("challenge-help").hidden = state.balance >= CONFIG.SCRATCH_COST;
-    const cost = $("challenge-help").parentElement;
-    cost.replaceWith(renderFixedCost(CONFIG.SCRATCH_COST));
     const buy = $("buy-scratch");
     buy.disabled = !canPlay(CONFIG.SCRATCH_COST);
     buy.textContent = "Следующая карта";
