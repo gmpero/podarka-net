@@ -1,6 +1,8 @@
+import { CONFIG } from "./game.config.js";
+
 // Increment the version when replacing an existing sprite at the same URL.
-const cachePrefix = "podarka-net-images-";
-const cacheName = cachePrefix + "v1";
+const cachePrefix = CONFIG.cache.PREFIX;
+const cacheName = cachePrefix + CONFIG.cache.VERSION;
 const assetDirectory = new URL("assets/", self.registration.scope);
 
 self.addEventListener("install", event => {

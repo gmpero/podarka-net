@@ -1,0 +1,38 @@
+import { CONFIG } from "../game.config.js";
+
+function wheelOutcome(state, spinNumber, stakeId, random = Math.random) {
+  if (isPrizeAttempt(state, "wheel", spinNumber)) return stakeId === "all" ? "jackpot" : "lose";
+
+  if (realJackpot(state, random)) return "real";
+  if ("wheel" in state.digits) return postPrizeWin(random) ? "win" : "lose";
+  const roll = random();
+  if (stakeId === "min" && roll < CONFIG.wheel.BONUS_CHANCE_MIN) return "bonus";
+  const chance = { min: CONFIG.wheel.WIN_CHANCE_MIN, mid: CONFIG.wheel.WIN_CHANCE_MID, all: CONFIG.wheel.WIN_CHANCE_ALL }[stakeId];
+  return roll < chance ? "win" : "lose";
+}
+
+function isPrizeAttempt(state, id, attempt) {
+  return !(id in state.digits) && attempt >= (id === "boxes" ? state.boxes.digitAt ?? Infinity : state.prizeAttempts[id]);
+}
+
+function postPrizeWin(random = Math.random) {
+  return random() < CONFIG.progression.POST_PRIZE_WIN_CHANCE;
+}
+
+function slotOutcome(state, attempt, stakeId, random = Math.random) {
+  const chance = "slot" in state.digits ? CONFIG.progression.POST_PRIZE_WIN_CHANCE
+    : { min: CONFIG.slot.SLOT_WIN_CHANCE_MIN, mid: CONFIG.slot.WIN_CHANCE_MID, all: CONFIG.slot.WIN_CHANCE_ALL }[stakeId];
+  if (isPrizeAttempt(state, "slot", attempt)) return "jackpot";
+  if (realJackpot(state, random)) return "real";
+  return random() < chance ? "win" : "lose";
+}
+
+function isVictoryActive(state, now = Date.now()) {
+  return Boolean(state.victory?.game) && state.victory.until > now;
+}
+
+function realJackpot(state, random = Math.random) {
+  return state.storyComplete && random() < CONFIG.progression.REAL_JACKPOT_CHANCE;
+}
+
+export { realJackpot, wheelOutcome, slotOutcome, isPrizeAttempt, postPrizeWin, isVictoryActive };

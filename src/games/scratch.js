@@ -1,0 +1,210 @@
+import { offerRecoveryCard } from "../cards.js";
+import { markAnimation, setScratching } from "../game-activity.js";
+import { settleResult } from "../results.js";
+import { recordEvent } from "../achievements.js";
+import { SCRATCH_TEXT } from "../content/games.js";
+import { CONFIG } from "../../game.config.js";
+import { SCRATCH_ART_NAMES } from "../content.js";
+import { $, button } from "../dom.js";
+import { pick } from "../random.js";
+import { refreshChallenge } from "../navigation-hooks.js";
+import { state, save } from "../state.js";
+import { isPrizeAttempt, postPrizeWin, realJackpot, isVictoryActive } from "../rules.js";
+import { canPlay, debit } from "../economy.js";
+import { challengeResultLine } from "../progression.js";
+import { playAudio, effectsEnabled, scratchSound } from "../audio.js";
+import { symbolIcon, symbolName, renderFixedCost } from "../game-ui.js";
+
+const SCRATCH_SYMBOLS = ["win", "bonus", "lose", "red-bauble", "green-bauble", ...Object.keys(SCRATCH_ART_NAMES)];
+
+function buyScratch() {
+  if ((state.scratch.round && !state.scratch.round.result) || !debit(CONFIG.scratch.SCRATCH_COST)) return;
+  const attempt = ++state.scratch.attempts;
+  const outcome = scratchOutcome(attempt);
+  const interval = state.storyComplete ? CONFIG.scratch.FALSE_AFTER : CONFIG.scratch.FALSE_BEFORE;
+  const fake = outcome === "lose" && attempt % interval === 0;
+  const teases = fake ? Math.min(CONFIG.scratch.MATCHES - 1, Math.random() < CONFIG.scratch.SECOND_SYMBOL_CHANCE ? 2 : 1) : 0;
+  state.scratch.round = { outcome, amount: CONFIG.scratch.SCRATCH_COST, teases, symbols: scratchSymbols(attempt, Math.random, outcome), revealed: [], result: "" };
+  save();
+  refreshChallenge("scratch");
+}
+
+function scratchOutcome(attempt, random = Math.random) {
+  if (isPrizeAttempt(state, "scratch", attempt)) return "jackpot";
+  if (realJackpot(state, random)) return "real";
+  const win = "scratch" in state.digits ? postPrizeWin(random) : random() < CONFIG.scratch.SCRATCH_WIN_CHANCE;
+  return win ? "win" : "lose";
+}
+
+function scratchSymbols(attempt, random = Math.random, outcome = scratchOutcome(attempt, random)) {
+  const pool = Array.from({ length: CONFIG.scratch.MATCHES - 1 }, () => SCRATCH_SYMBOLS).flat();
+  const symbols = Array.from({ length: CONFIG.scratch.CELLS }, () => pool.splice(Math.floor(random() * pool.length), 1)[0]);
+  if (outcome === "lose") return symbols;
+  const match = outcome === "win" ? pick(SCRATCH_SYMBOLS, random) : "jackpot";
+  symbols.fill(match, 0, CONFIG.scratch.MATCHES);
+  for (let index = symbols.length - 1; index > 0; index--) {
+    const other = Math.floor(random() * (index + 1));
+    [symbols[index], symbols[other]] = [symbols[other], symbols[index]];
+  }
+  return symbols;
+}
+
+function revealScratch(index, cell) {
+  if (state.pendingSpin || state.slot.round?.endAt || isVictoryActive(state)) return;
+  const round = state.scratch.round;
+  if (!round || round.result || !Number.isInteger(index) || !round.symbols[index] || round.revealed.includes(index)) return;
+  if (round.revealed.length < round.teases) {
+    round.symbols[index] = "jackpot";
+    cell.querySelector("img")?.remove();
+    cell.append(symbolIcon("jackpot"));
+  }
+  round.revealed.push(index);
+  cell.querySelector("canvas")?.remove();
+  cell.setAttribute("aria-label", symbolName(round.symbols[index]));
+  if (round.revealed.length === round.symbols.length) {
+    const payout = settleResult("scratch", round.outcome, round.amount);
+    round.result = challengeResultLine("scratch", round.outcome, state.scratch.attempts, payout);
+    recordEvent("attempt", "scratch");
+    offerRecoveryCard("scratch");
+    save();
+    refreshChallenge("scratch");
+    return;
+  }
+  save();
+}
+
+function renderScratch(play, round) {
+  setScratching(false);
+  const stage = document.createElement("div");
+  stage.className = "scratch-stage";
+  const buy = button(round?.result ? SCRATCH_TEXT.NEXT : SCRATCH_TEXT.BUY, "button gold", buyScratch);
+  buy.id = "buy-scratch";
+  buy.disabled = Boolean(round && !round.result) || !canPlay(CONFIG.scratch.SCRATCH_COST);
+  const grid = document.createElement("div");
+  grid.className = "scratch-grid";
+  grid.setAttribute("role", "group");
+  grid.setAttribute("aria-label", SCRATCH_TEXT.GRID);
+  for (let index = 0; index < (round?.symbols.length ?? CONFIG.scratch.CELLS); index++) {
+    const symbol = round?.symbols[index];
+    const revealed = round?.revealed.includes(index);
+    const cell = button("", "scratch-cell", event => {
+      if (event.detail === 0) revealScratch(index, cell);
+    });
+    cell.dataset.index = index;
+    cell.disabled = !round;
+    cell.setAttribute("aria-label", revealed ? symbolName(symbol) : SCRATCH_TEXT.CELL(index + 1));
+    if (symbol) {
+      const icon = symbolIcon(symbol);
+      icon.alt = "";
+      cell.append(icon);
+    }
+    if (!revealed) cell.append(scratchFoil());
+    grid.append(cell);
+  }
+  bindScratchGesture(grid);
+  stage.append(grid);
+  play.replaceChildren(stage, $("challenge-result"), renderFixedCost(CONFIG.scratch.SCRATCH_COST), buy);
+}
+
+function scratchFoil() {
+  const foil = document.createElement("canvas");
+  foil.width = 120;
+  foil.height = 60;
+  foil.setAttribute("aria-hidden", "true");
+  const context = foil.getContext("2d", { willReadFrequently: true });
+  const metal = context.createLinearGradient(0, 0, 120, 60);
+  metal.addColorStop(0, "#9c8baa");
+  metal.addColorStop(.37, "#ede4f2");
+  metal.addColorStop(.55, "#b2a1c0");
+  metal.addColorStop(1, "#e6d9ef");
+  context.fillStyle = metal;
+  context.fillRect(0, 0, 120, 60);
+  context.strokeStyle = "#ffffff33";
+  for (let x = -60; x < 120; x += 7) {
+    context.beginPath();
+    context.moveTo(x, 60);
+    context.lineTo(x + 60, 0);
+    context.stroke();
+  }
+  context.globalCompositeOperation = "destination-out";
+  return foil;
+}
+
+function bindScratchGesture(grid) {
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  let lastFeedback = -Infinity;
+  let pointerId;
+  let previous;
+  function scratchFeedback(cell, x, y) {
+    const now = performance.now();
+    if (now - lastFeedback < CONFIG.scratch.FEEDBACK_MS) return;
+    lastFeedback = now;
+    markAnimation(CONFIG.scratch.FLAKE_MS);
+    if (effectsEnabled && scratchSound.paused) playAudio(scratchSound);
+    if (reducedMotion.matches) return;
+    const bounds = cell.getBoundingClientRect();
+    const flake = document.createElement("span");
+    flake.className = "scratch-flake";
+    flake.style.left = `${x - bounds.left}px`;
+    flake.style.top = `${y - bounds.top}px`;
+    cell.append(flake);
+    flake.animate(
+      [{ opacity: 1 }, { transform: "translate(9px, -10px) rotate(120deg)", opacity: 0 }],
+      CONFIG.scratch.FLAKE_MS
+    ).onfinish = () => flake.remove();
+  }
+  function scratchTo(x, y) {
+    const dx = x - previous.x;
+    const dy = y - previous.y;
+    const samples = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 7));
+    const dirty = new Map();
+    for (let sample = 1; sample <= samples; sample++) {
+      const px = previous.x + dx * sample / samples;
+      const py = previous.y + dy * sample / samples;
+      const cell = document.elementFromPoint(px, py)?.closest(".scratch-cell");
+      if (!cell || cell.disabled || !grid.contains(cell)) continue;
+      const foil = cell.querySelector("canvas");
+      if (!foil) continue;
+      const bounds = foil.getBoundingClientRect();
+      const context = foil.getContext("2d");
+      context.beginPath();
+      context.ellipse(
+        (px - bounds.left) * foil.width / bounds.width,
+        (py - bounds.top) * foil.height / bounds.height,
+        foil.width * 12 / bounds.width,
+        foil.height * 12 / bounds.height,
+        0, 0, Math.PI * 2
+      );
+      context.fill();
+      if (dx !== 0 || dy !== 0) scratchFeedback(cell, px, py);
+      dirty.set(cell, foil);
+    }
+    for (const [cell, foil] of dirty) {
+      const { data } = foil.getContext("2d").getImageData(0, 0, foil.width, foil.height);
+      let erased = 0;
+      for (let alpha = 3; alpha < data.length; alpha += 4) {
+        if (data[alpha] < 64) erased++;
+      }
+      if (erased >= foil.width * foil.height * CONFIG.scratch.ERASE_FRACTION) revealScratch(Number(cell.dataset.index), cell);
+    }
+    previous = { x, y };
+  }
+  grid.addEventListener("pointerdown", event => {
+    if (pointerId !== undefined || event.button !== 0 || !event.target.closest(".scratch-cell:not(:disabled)")) return;
+    pointerId = event.pointerId;
+    setScratching(true);
+    grid.setPointerCapture(pointerId);
+    previous = { x: event.clientX, y: event.clientY };
+    scratchTo(previous.x, previous.y);
+  });
+  grid.addEventListener("pointermove", event => {
+    if (event.pointerId !== pointerId) return;
+    scratchTo(event.clientX, event.clientY);
+  });
+  grid.addEventListener("lostpointercapture", () => {
+    pointerId = undefined;
+    setScratching(false);
+  });
+}
+
+export { renderScratch, buyScratch, revealScratch, scratchSymbols };

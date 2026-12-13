@@ -36,8 +36,9 @@
       border-top-color: #ffe297;
       border-right-color: #d9a1ff;
       border-radius: 50%;
-      animation: startup-spin .8s linear infinite;
+      animation: startup-spin var(--startup-spin-ms, .8s) linear infinite;
     }
+    .startup-spinner[hidden] { display: none; }
     @keyframes startup-spin { to { transform: rotate(360deg); } }
     #startup-line { min-height: 3em; margin: 0; }
     .startup-signature {
@@ -60,9 +61,6 @@
   </style>
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900;1000&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
   <link id="game-style" rel="stylesheet" href="style.css" media="print" onload="this.media='all'" onerror="this.dataset.failed='true'">
-  <script defer src="config.js"></script>
-  <script defer src="challenges.js"></script>
-  <script defer src="app.js"></script>
 </head>
 <body>
   <div id="startup-loader" role="status" aria-label="Игра загружается">
@@ -74,108 +72,6 @@
     </div>
     <p class="startup-signature"><img src="assets/gmpero-hedgehog.png" width="108" height="82" alt="">gmpero</p>
   </div>
-  <script>
-    (() => {
-      const loader = document.getElementById("startup-loader");
-      const line = document.getElementById("startup-line");
-      const phrases = [
-        "Вы куда-то торопитесь?",
-        "Уже всё? Нет, не всё. Не мешайте нам работать.",
-        "Загружаем очередь. Встаньте за табличкой «Начало очереди».",
-        "Проверяем, влезет ли ёлка в ваш браузер.",
-        "Пока вы ждете, отдел подарков делает вид, что занят.",
-        "Один момент. У нас момент на согласовании.",
-        "Гирлянду включили. Теперь ищем, куда воткнули игру.",
-        "Ваше ожидание очень важно для нас."
-      ];
-      let index = 0;
-      const timer = setInterval(() => {
-        index = (index + 1) % phrases.length;
-        line.textContent = phrases[index];
-      }, 3200);
-      const stylesheet = document.getElementById("game-style");
-      const styleReady = new Promise(resolve => {
-        if (stylesheet.media === "all" || stylesheet.dataset.failed) resolve();
-        else {
-          stylesheet.addEventListener("load", resolve, { once: true });
-          stylesheet.addEventListener("error", resolve, { once: true });
-        }
-      });
-      const imageFiles = [
-        "bg-main.png", "captcha-snow.png", "avatar-bot.png", "gmpero-hedgehog.png",
-        "wheel-base.png", "wheel-arrow.png", "slot-cabinet.png",
-        "icon-bonus.png", "icon-jackpot.png", "icon-lose.png", "icon-win.png",
-        "gift-box-body.png", "gift-box-lid.png", "box-broken-bauble.png", "box-mandarin.png", "box-receipt.png",
-        "slot-banana.png", "slot-bomb.png", "slot-carrot.png", "slot-green-bauble.png", "slot-red-bauble.png",
-        "scratch-bell.png", "scratch-candy.png"
-      ];
-      async function connectImageCache() {
-        if (!("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)) return;
-        const workers = navigator.serviceWorker;
-        await new Promise(resolve => {
-          function done() {
-            clearTimeout(deadline);
-            workers.removeEventListener("controllerchange", done);
-            resolve();
-          }
-          const deadline = setTimeout(done, 2500);
-          workers.addEventListener("controllerchange", done);
-          workers.register("./image-cache.js").then(() => {
-            if (workers.controller) done();
-          }).catch(done);
-        });
-      }
-      const preloadedImages = [];
-      const imagesReady = connectImageCache().then(async () => {
-        let next = 0;
-        async function preload() {
-          while (next < imageFiles.length) {
-            const name = imageFiles[next++];
-            const image = new Image();
-            preloadedImages.push(image);
-            image.src = `assets/${name}`;
-            await image.decode().catch(() => {
-              console.warn("Не удалось подготовить изображение", name);
-            });
-          }
-        }
-        await Promise.all(Array.from({ length: 6 }, preload));
-      });
-      const gameReady = new Promise(resolve => {
-        document.addEventListener("game-ready", resolve, { once: true });
-      });
-      const preview = new URLSearchParams(location.search).get("loader") === "preview";
-      const introKey = "podarka-net:startup-seen";
-      let firstVisit = true;
-      try {
-        firstVisit = localStorage.getItem(introKey) !== "1";
-      } catch {
-        // Storage can be unavailable in private or restricted contexts.
-      }
-      const displayTime = new Promise(resolve => {
-        setTimeout(resolve, preview ? 10500 : firstVisit ? 12000 : 0);
-      });
-      const slowTimer = setTimeout(() => {
-        clearInterval(timer);
-        line.textContent = "Связь с отделом подарков затянулась. Если загрузка зависла, обновите страницу.";
-        line.removeAttribute("aria-hidden");
-      }, 20000);
-      Promise.all([styleReady, imagesReady, gameReady, displayTime]).then(() => {
-        if (!preview && firstVisit) {
-          try {
-            localStorage.setItem(introKey, "1");
-          } catch {
-            // A blocked storage provider does not prevent the game from starting.
-          }
-        }
-        clearInterval(timer);
-        clearTimeout(slowTimer);
-        document.documentElement.classList.remove("booting");
-        loader.hidden = true;
-        document.dispatchEvent(new Event("game-visible"));
-      });
-    })();
-  </script>
   <main class="game">
     <div class="room" aria-hidden="true"></div>
     <header class="topbar">
@@ -206,26 +102,47 @@
       </div>
     </section>
 
+    <section class="screen agreement-screen" id="agreement" aria-labelledby="agreement-title" hidden>
+      <div class="agreement-panel">
+        <h1 id="agreement-title"></h1>
+        <p id="agreement-edition"></p>
+        <div id="agreement-items"></div>
+        <button class="button gold" id="agreement-next" type="button" disabled></button>
+      </div>
+    </section>
+
     <section class="screen chat-screen" id="chat" aria-label="Поддержка" hidden>
       <div class="chat-log" id="chat-log" role="log" aria-label="Переписка" tabindex="0"></div>
-      <button class="button green support-request" id="support-request" type="button" hidden></button>
+      <p class="completed" id="chat-completed" hidden></p>
       <div class="composer" id="composer"></div>
     </section>
 
+    <div id="achievement-toast" role="status" hidden></div>
+    <dialog id="achievement-dialog" aria-labelledby="achievement-title">
+      <header class="achievement-header">
+        <h2 id="achievement-title"></h2>
+        <form method="dialog"><button class="paper-close" type="submit" aria-label="Закрыть">×</button></form>
+      </header>
+      <p id="achievement-department"></p><p id="achievement-count"></p>
+      <ul id="achievement-list"></ul><p id="achievement-footnote"></p>
+    </dialog>
     <section class="screen challenge-screen" id="games" aria-label="Испытания" hidden>
-      <div class="challenge-panel hub-panel">
-        <header class="hub-header">
-          <h1>Испытания клуба</h1>
-          <p class="balance" id="club-balance"></p>
-        </header>
-        <div class="hub-progress">
-          <span id="gift-number-label">Номер подарка</span>
-          <p class="gift-number" id="gift-number" aria-labelledby="gift-number-label" aria-live="polite"></p>
+      <div class="hub-folder">
+        <button id="achievement-paper" type="button" aria-haspopup="dialog" aria-controls="achievement-dialog" hidden>Досье</button>
+        <div class="challenge-panel hub-panel">
+          <header class="hub-header">
+            <h1>Испытания клуба</h1>
+            <p class="balance" id="club-balance"></p>
+          </header>
+          <div class="hub-progress">
+            <span id="gift-number-label">Номер подарка</span>
+            <p class="gift-number" id="gift-number" aria-labelledby="gift-number-label" aria-live="polite"></p>
+          </div>
+          <div class="challenge-list" id="challenge-list"></div>
+          <button class="button hub-topup" id="open-topup" type="button">Пополнить баланс</button>
+          <button class="button gold" id="return-with-number" type="button" hidden>Отнести номер в поддержку</button>
+          <button class="club-card lost-card" id="lost-card" type="button" aria-label="Спрятанная бонусная карта"><span>Клуб Подарка.нет</span></button>
         </div>
-        <div class="challenge-list" id="challenge-list"></div>
-        <button class="button hub-topup" id="open-topup" type="button">Пополнить баланс</button>
-        <button class="button gold" id="return-with-number" type="button" hidden>Отнести номер в поддержку</button>
-        <button class="club-card lost-card" id="lost-card" type="button" aria-label="Спрятанная бонусная карта"><span>Клуб Подарка.нет</span></button>
       </div>
     </section>
 
@@ -307,14 +224,38 @@
     <div class="victory" id="victory" hidden>
       <div class="victory-reveal" role="status">
         <span class="victory-digit" id="victory-digit"></span>
-        <span class="victory-label" id="victory-label">Джекпот! Цифра подарка получена</span>
+        <div class="hammer-reward-copy" id="hammer-reward-copy" hidden>
+          <h2 id="hammer-reward-title"></h2>
+          <p id="hammer-reward-tip"></p>
+        </div>
+        <button class="victory-label" type="button" id="victory-label" tabindex="-1">Джекпот! Цифра подарка получена</button>
       </div>
     </div>
     <button class="club-card recovery-card" id="recovery-card" type="button" aria-label="Спрятанная бонусная карта" hidden></button>
     <nav class="navigation" id="navigation" aria-label="Кабинет" hidden>
-      <button type="button" data-tab="chat" aria-controls="chat">💬 Поддержка</button>
+      <button type="button" data-tab="chat" aria-controls="chat">💬 Поддержка <span id="chat-badge" hidden></span></button>
       <button type="button" data-tab="games" aria-controls="games">🎡 Испытания</button>
     </nav>
   </main>
+  <script>
+    (() => {
+      const loader = document.getElementById("startup-loader");
+      const line = document.getElementById("startup-line");
+      const showError = message => {
+        loader.dataset.failed = "true";
+        loader.querySelector(".startup-spinner").hidden = true;
+        line.removeAttribute("aria-hidden");
+        line.textContent = message;
+      };
+      if (location.protocol === "file:") {
+        showError("Запустите «start-game.cmd» из папки игры. Откроется локальная версия в браузере.");
+        return;
+      }
+      import("./app.js").catch(error => {
+        console.error("Ошибка запуска игры", error);
+        showError("Не удалось запустить игру. Обновите страницу. При повторном сбое проверьте, что сервер отдаёт файлы всей сборки.");
+      });
+    })();
+  </script>
 </body>
 </html>
