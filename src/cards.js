@@ -91,6 +91,8 @@ function initCards() {
   $("recovery-card").addEventListener("click", () => {
     openRecoveryCard = recoveryCardOn(state.activeTab);
     if (!openRecoveryCard) return;
+    openRecoveryCard.found = true;
+    save();
     renderCard();
     $("card-dialog").showModal();
   });

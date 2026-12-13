@@ -6,6 +6,7 @@ import { prepareGameSound, unlockGameSounds, gameSoundPlaying, playBufferedGameS
 const soundStorageKey = `${CONFIG.storage.STORAGE_KEY}:sound`;
 let musicEnabled = true;
 let effectsEnabled = true;
+let audioStarted = false;
 try {
   const fallback = localStorage.getItem(soundStorageKey) ?? "on";
   musicEnabled = (localStorage.getItem(`${soundStorageKey}:music`) ?? fallback) !== "off";
@@ -14,26 +15,33 @@ try {
   // Sound can still be switched off for the current session.
 }
 
-const music = new Audio("assets/club-stride-dynamic.wav");
+const music = new Audio("assets/audio/music/valerasonggmpro.mp3");
 music.loop = true;
-const wheelSound = new Audio("assets/wheel-spin.wav");
+music.onerror = () => {
+  music.onerror = null;
+  music.src = "assets/audio/music/club-stride-dynamic.wav";
+  if (audioStarted && musicEnabled) playAudio(music);
+};
+const wheelSound = new Audio("assets/audio/effects/wheel-spin.wav");
 wheelSound.volume = 1;
-const slotSound = new Audio("assets/slot-spin.wav");
+const slotSound = new Audio("assets/audio/effects/slot-spin.wav");
 slotSound.volume = CONFIG.audio.SLOT_VOLUME;
-const scratchSound = new Audio("assets/scratch-foil.wav");
+const scratchSound = new Audio("assets/audio/effects/scratch-foil.wav");
 scratchSound.volume = CONFIG.audio.SCRATCH_VOLUME;
-const giftSound = new Audio("assets/gift-open.wav");
+const giftSound = new Audio("assets/audio/effects/gift-open.wav");
 giftSound.volume = CONFIG.audio.GIFT_VOLUME;
 const extraEffects = Object.fromEntries(["jackpot", "coin", "hit", "valera-break", "achievement", "message"].map(name => {
-  const track = new Audio("assets/effect-" + name + ".wav");
+  const track = new Audio("assets/audio/effects/effect-" + name + ".wav");
   track.preload = "auto";
   track.volume = CONFIG.audio.VICTORY_VOLUME;
   return [name, track];
 }));
-prepareGameSound(wheelSound, "assets/wheel-spin.wav");
-prepareGameSound(slotSound, "assets/slot-spin.wav");
-prepareGameSound(extraEffects.jackpot, "assets/effect-jackpot.wav");
-prepareGameSound(extraEffects["valera-break"], "assets/effect-valera-break.wav");
+const effectTracks = [wheelSound, slotSound, scratchSound, giftSound, ...Object.values(extraEffects)];
+prepareGameSound(wheelSound);
+prepareGameSound(slotSound);
+prepareGameSound(extraEffects.coin);
+prepareGameSound(extraEffects.jackpot);
+prepareGameSound(extraEffects["valera-break"]);
 
 export function playEffect(name) {
   if (!effectsEnabled) return;
@@ -42,6 +50,7 @@ export function playEffect(name) {
 const wheelSoundDuration = CONFIG.audio.WHEEL_RECORDING_SECONDS;
 
 function playGameTrack(track, offset = 0, rate = 1) {
+  if (document.hidden) return;
   stopGameSound(track);
   if (playBufferedGameSound(track, offset, rate)) return;
   track.playbackRate = rate;
@@ -50,6 +59,7 @@ function playGameTrack(track, offset = 0, rate = 1) {
 }
 
 function playAudio(track) {
+  if (document.hidden) return;
   // A browser may require a user gesture before granting audio playback.
   track.play().catch(() => {});
 }
@@ -74,10 +84,21 @@ function playSlotSound() {
 }
 
 function startAudio() {
+  if (document.hidden) return;
+  audioStarted = true;
   unlockGameSounds();
   if (musicEnabled && music.paused) playAudio(music);
   playWheelSound();
   playSlotSound();
+}
+
+function syncAudioVisibility() {
+  if (document.hidden) {
+    music.pause();
+    for (const track of effectTracks) stopGameSound(track);
+  } else if (audioStarted) {
+    startAudio();
+  }
 }
 
 function renderSoundToggle() {
@@ -98,7 +119,7 @@ function updateSoundSettings() {
   renderSoundToggle();
   if (!musicEnabled) music.pause();
   if (!effectsEnabled) {
-    for (const track of [wheelSound, slotSound, scratchSound, giftSound, ...Object.values(extraEffects)]) stopGameSound(track);
+    for (const track of effectTracks) stopGameSound(track);
   }
   startAudio();
 }
@@ -106,7 +127,9 @@ function updateSoundSettings() {
 function initAudio() {
   renderSoundToggle();
   document.addEventListener("pointerdown", unlockGameSounds, { capture: true });
-  document.addEventListener("keydown", unlockGameSounds, { capture: true });
+  document.addEventListener("pointerup", startAudio, { capture: true });
+  document.addEventListener("keydown", startAudio, { capture: true });
+  document.addEventListener("visibilitychange", syncAudioVisibility);
   $("music-enabled").addEventListener("change", updateSoundSettings);
   $("effects-enabled").addEventListener("change", updateSoundSettings);
   $("sound-settings").addEventListener("keydown", event => {

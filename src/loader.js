@@ -25,13 +25,13 @@ const styleReady = new Promise(resolve => {
   }
 });
 const imageFiles = [
-  "bg-main.png", "captcha-snow.png", "avatar-bot.png", "avatar-archive.png", "avatar-guest.png", "gmpero-hedgehog.png",
-  "item-hammer.png", "slot-cracks-light.png", "slot-cracks-heavy.png",
-  "wheel-base.png", "wheel-arrow.png", "slot-cabinet.png", "slot-cabinet-destroyed.png",
-  "icon-bonus.png", "icon-jackpot.png", "icon-lose.png", "icon-win.png",
-  "gift-box-body.png", "gift-box-lid.png", "box-broken-bauble.png", "box-mandarin.png", "box-receipt.png",
-  "slot-banana.png", "slot-bomb.png", "slot-carrot.png", "slot-green-bauble.png", "slot-red-bauble.png",
-  "scratch-bell.png", "scratch-candy.png", "achievement-question.png", "achievement-card.png"
+  "backgrounds/bg-main.png", "backgrounds/captcha-snow.png", "chat/avatar-bot.png", "chat/avatar-archive.png", "chat/avatar-guest.png", "ui/gmpero-hedgehog.png",
+  "games/item-hammer.png", "games/slot-cracks-light.png", "games/slot-cracks-heavy.png",
+  "games/wheel-base.png", "games/wheel-arrow.png", "games/slot-cabinet.png", "games/slot-cabinet-destroyed.png",
+  "games/icon-bonus.png", "games/icon-jackpot.png", "games/icon-lose.png", "games/icon-win.png",
+  "games/gift-box-body.png", "games/gift-box-lid.png", "games/box-broken-bauble.png", "games/box-mandarin.png", "games/box-receipt.png",
+  "games/slot-banana.png", "games/slot-bomb.png", "games/slot-carrot.png", "games/slot-green-bauble.png", "games/slot-red-bauble.png",
+  "games/scratch-bell.png", "games/scratch-candy.png", "ui/achievement-question.png", "ui/achievement-card.png"
 ];
 async function connectImageCache() {
   if (!("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)) return;
@@ -57,7 +57,7 @@ const imagesReady = connectImageCache().then(async () => {
       const name = imageFiles[next++];
       const image = new Image();
       preloadedImages.push(image);
-      image.src = `assets/${name}`;
+      image.src = `assets/images/${name}`;
       await Promise.resolve().then(() => image.decode()).catch(() => {
         console.warn("Не удалось подготовить изображение", name);
       });

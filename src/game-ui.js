@@ -1,11 +1,20 @@
 import { GAME_UI_TEXT, HAMMER_TEXT } from "./content/games.js";
 import { SYMBOL_NAMES, SLOT_SYMBOLS, SCRATCH_ART_NAMES, BOX_LOSS_ITEMS } from "./content.js";
 import { state } from "./state.js";
+import { $ } from "./dom.js";
+import { activeRoundGame } from "./rules.js";
+
+function renderRoundNavigation() {
+  const disabled = String(Boolean(activeRoundGame(state)));
+  for (const tab of $("navigation").querySelectorAll("[data-tab]")) {
+    tab.setAttribute("aria-disabled", disabled);
+  }
+}
 
 function symbolIcon(symbol) {
   const img = new Image();
   const prefix = BOX_LOSS_ITEMS[symbol] ? "box" : SCRATCH_ART_NAMES[symbol] ? "scratch" : SLOT_SYMBOLS[symbol] ? "slot" : "icon";
-  img.src = symbol === "hammer" ? "assets/item-hammer.png" : symbol === "real" ? "assets/icon-jackpot.png" : "assets/" + prefix + "-" + symbol + ".png";
+  img.src = symbol === "hammer" ? "assets/images/games/item-hammer.png" : symbol === "real" ? "assets/images/games/icon-jackpot.png" : "assets/images/games/" + prefix + "-" + symbol + ".png";
   img.alt = symbolName(symbol);
   return img;
 }
@@ -29,4 +38,4 @@ function renderFixedCost(amount) {
   return cost;
 }
 
-export { symbolIcon, symbolName, renderAttempts, renderFixedCost };
+export { symbolIcon, symbolName, renderAttempts, renderFixedCost, renderRoundNavigation };

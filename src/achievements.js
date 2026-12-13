@@ -12,7 +12,7 @@ let activeToast;
 function achievementIcon(filename) {
   const image = new Image();
   image.className = "achievement-icon";
-  image.src = "assets/" + filename;
+  image.src = "assets/images/ui/" + filename;
   image.alt = "";
   return image;
 }
@@ -23,8 +23,16 @@ function unlock(id) {
   notifications.push(id);
 }
 
+function completedSlotSpins() {
+  return state.slot.attempts - Number(Boolean(state.slot.round?.endAt));
+}
+
+function checkSlotAchievement() {
+  if (completedSlotSpins() >= CONFIG.slot.PRIZE_SPINS) unlock("slot");
+}
+
 export function recordEvent(event, game) {
-  const { SUPPORT_GRANTS, GAME_ATTEMPTS, SLOT_SPINS } = CONFIG.achievements;
+  const { SUPPORT_GRANTS, GAME_ATTEMPTS } = CONFIG.achievements;
   if (event === "story" || event === "jackpot" || event === "hammer") unlock(event);
   if (event === "card" || event === "story" || (event === "attempt" && !state.achievements.cards && state.cardActivated)) {
     const needed = state.welcomeCardCount + (CONFIG.cards.SPAWN_ON_LOW_BALANCE ? CONFIG.cards.LIMIT : 0);
@@ -33,8 +41,8 @@ export function recordEvent(event, game) {
   }
   if (event === "support" && state.recoveryReplies >= SUPPORT_GRANTS) unlock("support");
   if (event === "attempt") {
-    if (game === "slot" && state.slot.attempts >= SLOT_SPINS) unlock("slot");
-    if ([state.spinCount, state.slot.attempts - Number(Boolean(state.slot.round?.endAt)), state.boxes.attempts, state.scratch.attempts - Number(Boolean(state.scratch.round && !state.scratch.round.result))].every(count => count >= GAME_ATTEMPTS)) unlock("games");
+    if (game === "slot") checkSlotAchievement();
+    if ([state.spinCount, completedSlotSpins(), state.boxes.attempts, state.scratch.attempts - Number(Boolean(state.scratch.round && !state.scratch.round.result))].every(count => count >= GAME_ATTEMPTS)) unlock("games");
   }
 }
 
@@ -73,6 +81,7 @@ export function resetAchievementUI() {
 }
 
 export function initAchievements() {
+  checkSlotAchievement();
   $("achievement-title").textContent = ACHIEVEMENT_TEXT.TITLE;
   $("achievement-department").textContent = ACHIEVEMENT_TEXT.DEPARTMENT;
   $("achievement-footnote").textContent = ACHIEVEMENT_TEXT.FOOTNOTE;
@@ -86,7 +95,7 @@ export function initAchievements() {
       const detail = document.createElement("p");
       const earned = state.achievements[id];
       title.textContent = earned ? name : ACHIEVEMENT_TEXT.LOCKED;
-      detail.textContent = earned ? describe(CONFIG.achievements) : domain;
+      detail.textContent = earned ? describe(CONFIG) : domain;
       copy.append(title, detail);
       row.append(achievementIcon(earned ? icon : "achievement-question.png"), copy);
       return row;

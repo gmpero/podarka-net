@@ -13,8 +13,16 @@ import { renderScreen, selectTab, showGameWelcome, renderChallenge } from "./src
 import { connectNavigation } from "./src/navigation-hooks.js";
 import { initWheel, cancelWheel, setWheelPosition, resumeSpin, finishSpin } from "./src/games/wheel.js";
 import { cancelChallengeAnimation, resumeChallengeAnimation, leaveSlot } from "./src/games/slot.js";
+import { resumeBoxOpening } from "./src/games/boxes.js";
 
 connectNavigation({ renderScreen, selectTab, refreshChallenge: renderChallenge });
+
+document.addEventListener("keydown", event => {
+  if (event.key === "Tab") document.documentElement.classList.add("keyboard-navigation");
+}, { capture: true });
+document.addEventListener("pointerdown", () => {
+  document.documentElement.classList.remove("keyboard-navigation");
+}, { capture: true });
 
 function reset() {
   if (!window.confirm("Сбросить прогресс и начать заново?")) return;
@@ -57,6 +65,7 @@ initChat();
 initWheel();
 initCards();
 resumeChallengeAnimation();
+resumeBoxOpening();
 setWheelPosition(state.position);
 save();
 renderScreen();

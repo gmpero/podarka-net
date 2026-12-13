@@ -94,6 +94,9 @@ export const WELCOME_HINT = "Где мне искать бонусную кар�
 export const RECOVERY_HINT = "Куда делись мои монеты?";
 
 export const CHAT_TEXT = {
+  RECOVERY_REMINDER_SPEAKER: "Пользователь_407",
+  RECOVERY_REMINDER: "Тебе, кажется, ещё одну карту подкинули. Она может быть на другом экране.",
+  UNREAD: "Непрочитанные сообщения",
   TYPING: "Печатает…",
   COMPLETE: "Квест пройден 🎄",
   WAIT: "Ожидание следующей фразы",

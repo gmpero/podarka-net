@@ -24,7 +24,8 @@ function buyScratch() {
   const interval = state.storyComplete ? CONFIG.scratch.FALSE_AFTER : CONFIG.scratch.FALSE_BEFORE;
   const fake = outcome === "lose" && attempt % interval === 0;
   const teases = fake ? Math.min(CONFIG.scratch.MATCHES - 1, Math.random() < CONFIG.scratch.SECOND_SYMBOL_CHANCE ? 2 : 1) : 0;
-  state.scratch.round = { outcome, amount: CONFIG.scratch.SCRATCH_COST, teases, symbols: scratchSymbols(attempt, Math.random, outcome), revealed: [], result: "" };
+  const symbols = scratchSymbols(attempt, Math.random, outcome, teases);
+  state.scratch.round = { outcome, amount: CONFIG.scratch.SCRATCH_COST, symbols, revealed: [], result: "" };
   save();
   refreshChallenge("scratch");
 }
@@ -36,12 +37,13 @@ function scratchOutcome(attempt, random = Math.random) {
   return win ? "win" : "lose";
 }
 
-function scratchSymbols(attempt, random = Math.random, outcome = scratchOutcome(attempt, random)) {
+function scratchSymbols(attempt, random = Math.random, outcome = scratchOutcome(attempt, random), teases = 0) {
   const pool = Array.from({ length: CONFIG.scratch.MATCHES - 1 }, () => SCRATCH_SYMBOLS).flat();
   const symbols = Array.from({ length: CONFIG.scratch.CELLS }, () => pool.splice(Math.floor(random() * pool.length), 1)[0]);
-  if (outcome === "lose") return symbols;
+  const matches = outcome === "lose" ? teases : CONFIG.scratch.MATCHES;
+  if (!matches) return symbols;
   const match = outcome === "win" ? pick(SCRATCH_SYMBOLS, random) : "jackpot";
-  symbols.fill(match, 0, CONFIG.scratch.MATCHES);
+  symbols.fill(match, 0, matches);
   for (let index = symbols.length - 1; index > 0; index--) {
     const other = Math.floor(random() * (index + 1));
     [symbols[index], symbols[other]] = [symbols[other], symbols[index]];
@@ -53,11 +55,6 @@ function revealScratch(index, cell) {
   if (state.pendingSpin || state.slot.round?.endAt || isVictoryActive(state)) return;
   const round = state.scratch.round;
   if (!round || round.result || !Number.isInteger(index) || !round.symbols[index] || round.revealed.includes(index)) return;
-  if (round.revealed.length < round.teases) {
-    round.symbols[index] = "jackpot";
-    cell.querySelector("img")?.remove();
-    cell.append(symbolIcon("jackpot"));
-  }
   round.revealed.push(index);
   cell.querySelector("canvas")?.remove();
   cell.setAttribute("aria-label", symbolName(round.symbols[index]));

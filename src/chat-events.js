@@ -1,6 +1,6 @@
 import { gameEffectRunning } from "./game-activity.js";
 import { CONFIG } from "../game.config.js";
-import { CHAT_SERIES } from "./content/chat.js";
+import { CHAT_SERIES, CHAT_TEXT } from "./content/chat.js";
 import { $ } from "./dom.js";
 import { state, save } from "./state.js";
 import { playEffect } from "./audio.js";
@@ -30,7 +30,11 @@ function achievementHintNeeded(id) {
 }
 
 function canSend(id) {
-  if (id === "card") return state.gamesUnlocked && !state.cardActivated && state.activeCardMs >= CONFIG.chat.CARD_HINT_ACTIVE_MS;
+  if (id === "card") {
+    const lookingForCard = !state.cardFound && !state.pinSeen && !state.welcomeHintUsed;
+    return state.gamesUnlocked && !state.cardActivated && (lookingForCard || Boolean(state.hints.card)) &&
+      state.activeCardMs >= CONFIG.chat.CARD_HINT_ACTIVE_MS;
+  }
   if (id === "slot") return state.slot.attempts - Number(Boolean(state.slot.round?.endAt)) >= CONFIG.slot.HINT_SPINS && !state.hammer.earned && !("slot" in state.digits);
   if (!state.storyComplete) return false;
   const due = CONFIG.chat.POST_STORY_HINT_MS * (id === "jackpot" ? 2 : 1);
@@ -52,6 +56,19 @@ function flushChatSounds() {
   if (state.activeTab !== "chat") playEffect("message");
 }
 
+function addIncoming(renderChat, id, type, text, name) {
+  state.incoming.push({ type, text, name, chatStep: state.chatStep, order: state.support.messages.length });
+  if (state.activeTab === "chat") renderChat();
+  else if (type !== "system") {
+    state.unread++;
+    if (!announced.has(id)) {
+      announced.add(id);
+      sounds.add(id);
+    }
+    renderChatBadge();
+  }
+}
+
 export function tickChatEvents(renderChat, elapsed) {
   if (!state.agreement.accepted || !$("startup-loader").hidden || document.hidden) return;
   if (lastState !== state) {
@@ -60,9 +77,13 @@ export function tickChatEvents(renderChat, elapsed) {
     for (const [id, hint] of Object.entries(state.hints)) if (hint.index > 1) announced.add(id);
     lastState = state;
   }
-  const cardClock = state.gamesUnlocked && !state.cardActivated && !state.hints.card?.done;
+  const cardClock = state.gamesUnlocked && !state.cardActivated && !state.hints.card?.done &&
+    !state.cardFound && !state.pinSeen && !state.welcomeHintUsed;
+  const recoveryCard = state.gamesUnlocked && state.balance === 0 &&
+    state.recoveryCards.find(card => !card.redeemed && !card.found && !card.pinSeen && !card.hintHandled);
   const storyClock = state.storyComplete && ["dossier", "jackpot"].some(id => !state.hints[id]?.done && achievementHintNeeded(id));
   if (cardClock) state.activeCardMs += elapsed;
+  if (recoveryCard) recoveryCard.hintActiveMs = (recoveryCard.hintActiveMs ?? 0) + elapsed;
   if (storyClock) state.postStoryMs += elapsed;
   const now = Date.now();
   const active = Object.keys(CHAT_SERIES).find(id => state.hints[id] && !state.hints[id].done) ??
@@ -73,22 +94,20 @@ export function tickChatEvents(renderChat, elapsed) {
     if (now >= hint.nextAt) {
       const lines = seriesLines(active);
       const [type, text, name] = lines[hint.index++];
-      state.incoming.push({ type, text, name, chatStep: state.chatStep, order: state.support.messages.length });
       hint.nextAt = now + CONFIG.chat.SERIES_LINE_MS;
       hint.done = hint.index === lines.length;
-      if (state.activeTab === "chat") renderChat();
-      else if (type !== "system") {
-        state.unread++;
-        if (!announced.has(active)) {
-          announced.add(active);
-          sounds.add(active);
-        }
-        renderChatBadge();
-      }
+      addIncoming(renderChat, active, type, text, name);
     }
   }
+  const recoveryHintReady = recoveryCard && recoveryCard.hintActiveMs >= CONFIG.chat.CARD_HINT_ACTIVE_MS &&
+    !active && state.replyAt === null && state.nextPhraseAt === null;
+  if (recoveryHintReady) {
+    recoveryCard.hintHandled = true;
+    addIncoming(renderChat, `recovery-${state.recoveryCards.indexOf(recoveryCard)}`, "guest",
+      CHAT_TEXT.RECOVERY_REMINDER, CHAT_TEXT.RECOVERY_REMINDER_SPEAKER);
+  }
   flushChatSounds();
-  if (active || (elapsed && (cardClock || storyClock))) save();
+  if (active || recoveryHintReady || (elapsed && (cardClock || recoveryCard || storyClock))) save();
 }
 
 export function initChatEvents(renderChat) {

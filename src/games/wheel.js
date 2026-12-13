@@ -1,4 +1,5 @@
 import { offerRecoveryCard } from "../cards.js";
+import { renderSupportShortcut } from "../chat.js";
 import { settleResult } from "../results.js";
 import { recordEvent } from "../achievements.js";
 import { WHEEL_TEXT } from "../content/games.js";
@@ -13,24 +14,26 @@ import { wheelOutcome, isPrizeAttempt } from "../rules.js";
 import { stakes, canPlay, debit, winPayout } from "../economy.js";
 import { specialResultLine, takeNearMiss } from "../progression.js";
 import { playWheelSound, stopGameSound, wheelSound } from "../audio.js";
-import { renderAttempts } from "../game-ui.js";
+import { renderAttempts, renderRoundNavigation } from "../game-ui.js";
 
 let spinAnimations = [];
 let spinTimeout;
 
 function renderWheel() {
+  renderRoundNavigation();
   const running = state.pendingSpin !== null;
   const selected = stakes.find((option) => option.id === state.stake);
   $("balance").textContent = state.balance;
   renderAttempts($("attempts"), "wheel", state.pendingSpin?.number ?? state.spinCount);
-  $("wheel-help").hidden = state.cardActivated && state.balance >= CONFIG.economy.MIN_STAKE;
+  renderSupportShortcut();
   for (const [index, element] of [...$("stakes").children].entries()) {
     const option = stakes[index];
     element.setAttribute("aria-pressed", String(option.id === state.stake));
     element.disabled = running || !canPlay(option.amount());
   }
   $("spin").disabled = running || !canPlay(selected.amount());
-  const label = state.jackpotDone ? CONTENT.POST_JACKPOT_SPIN_LABEL : CONTENT.SPIN_BUTTON_LABELS[state.spinCount];
+  const spinLabels = CONTENT.SPIN_BUTTON_LABELS;
+  const label = state.jackpotDone ? CONTENT.POST_JACKPOT_SPIN_LABEL : spinLabels[state.spinCount % spinLabels.length];
   $("spin").textContent = running ? WHEEL_TEXT.SPINNING : `${label} · ${selected.amount()} монет`;
   const resultText = running ? WHEEL_TEXT.STOPPING : state.result?.text ?? (!state.cardActivated ? WHEEL_TEXT.NO_CARD : WHEEL_TEXT.CHOOSE);
   if ($("result").textContent !== resultText) $("result").textContent = resultText;
@@ -97,7 +100,9 @@ function finishSpin() {
   }
   state.spinCount = number;
   state.position = position;
-  state.result = { outcome, text: outcome === "jackpot" ? WHEEL_TEXT.JACKPOT(text, state.digits.wheel) : text };
+  const line = outcome === "jackpot" ? WHEEL_TEXT.JACKPOT(text, state.digits.wheel)
+    : outcome === "lose" && state.balance === 0 ? WHEEL_TEXT.ZERO_BALANCE : text;
+  state.result = { outcome, text: line };
   state.pendingSpin = null;
   recordEvent("attempt", "wheel");
   offerRecoveryCard("wheel");

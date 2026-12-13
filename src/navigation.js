@@ -8,12 +8,13 @@ import { state, save } from "./state.js";
 import { minimumCost } from "./economy.js";
 import { giftNumber } from "./progression.js";
 import { offerRecoveryCard, renderRecoveryCard } from "./cards.js";
-import { renderChat } from "./chat.js";
+import { renderChat, closeChat, renderSupportShortcut } from "./chat.js";
 import { renderWheel } from "./games/wheel.js";
 import { renderSlot, stopReelRendering, leaveSlot } from "./games/slot.js";
 import { renderBoxes } from "./games/boxes.js";
 import { renderScratch } from "./games/scratch.js";
-import { renderAttempts } from "./game-ui.js";
+import { renderAttempts, renderRoundNavigation } from "./game-ui.js";
+import { activeRoundGame } from "./rules.js";
 
 const GAME_ART = {
   slot: "slot-cabinet.png",
@@ -42,16 +43,23 @@ let displayedTab;
 function renderScreen() {
   const pastCaptcha = state.currentScreen === "cabinet";
   const cabinet = pastCaptcha && state.agreement.accepted;
+  const lockedGame = cabinet && state.gamesUnlocked && activeRoundGame(state);
+  if (lockedGame && state.activeTab !== lockedGame) {
+    state.activeTab = state.support.game = lockedGame;
+    save();
+  }
   $("captcha").hidden = pastCaptcha;
   $("agreement").hidden = !pastCaptcha || cabinet;
   const tab = cabinet && state.gamesUnlocked ? state.activeTab : "chat";
   if (displayedTab === "slot" && tab !== "slot") leaveSlot();
   displayedTab = tab;
   $("chat").hidden = !cabinet || tab !== "chat";
+  if ($("chat").hidden) closeChat();
   $("wheel").hidden = !cabinet || tab !== "wheel";
   $("games").hidden = !cabinet || tab !== "games";
   $("challenge").hidden = !cabinet || !["slot", "boxes", "scratch"].includes(tab);
   $("navigation").hidden = !cabinet || !state.gamesUnlocked;
+  renderRoundNavigation();
   renderRecoveryCard(cabinet ? tab : "captcha");
   renderChatBadge();
   renderAchievementUI(cabinet && tab === "games");
@@ -73,6 +81,7 @@ function renderScreen() {
 
 function selectTab(tab) {
   if (!state.captchaDone || !state.agreement.accepted || (tab !== "chat" && !state.gamesUnlocked)) return;
+  if (activeRoundGame(state)) return;
   if (GAME_IDS.includes(tab)) state.support.game = tab;
   state.activeTab = tab;
   if (GAME_IDS.includes(tab) || tab === "chat") offerRecoveryCard(state.support.game);
@@ -90,7 +99,7 @@ function renderGames() {
     art.className = "tile-art";
     art.setAttribute("aria-hidden", "true");
     const icon = new Image();
-    icon.src = `assets/${GAME_ART[id]}`;
+    icon.src = `assets/images/games/${GAME_ART[id]}`;
     icon.alt = "";
     art.append(icon);
     const title = document.createElement("span");
@@ -114,6 +123,7 @@ function renderGames() {
 
 function renderChallenge(id) {
   if (state.activeTab !== id) return;
+  renderRoundNavigation();
   renderRecoveryCard(id);
   renderAchievementUI(false);
   stopReelRendering();
@@ -123,8 +133,7 @@ function renderChallenge(id) {
   $("challenge-title").hidden = true;
   renderAttempts($("challenge-attempts"), id, state[id].attempts);
   $("challenge-balance").textContent = `${state.balance} монет`;
-  const help = $("challenge-help");
-  help.hidden = state.cardActivated && state.balance >= minimumCost(id);
+  renderSupportShortcut();
   const play = $("challenge-play");
   const result = $("challenge-result");
   const round = state[id].round;
@@ -142,8 +151,9 @@ function renderChallenge(id) {
     : id === "scratch" && round && !round.result
       ? NAVIGATION_TEXT.SCRATCH_ALL
       : previousResult || (state.balance < minimumCost(id) ? NAVIGATION_TEXT.NO_COINS : "");
-  if (id === "boxes" && !result.textContent) {
-    result.textContent = NAVIGATION_TEXT.CHOOSE_BOX;
+  if (id === "boxes") {
+    if (round?.choosing) result.textContent = NAVIGATION_TEXT.CHOOSE_BOX(round.amount);
+    else if (!result.textContent) result.textContent = NAVIGATION_TEXT.START_BOXES;
   }
   if (id === "scratch" && !result.textContent) {
     result.textContent = round ? NAVIGATION_TEXT.SCRATCH_ALL : NAVIGATION_TEXT.BUY_TICKET;

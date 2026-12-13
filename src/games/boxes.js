@@ -7,25 +7,53 @@ import { CONFIG } from "../../game.config.js";
 import { BOX_LOSS_ITEMS } from "../content.js";
 import { $, button } from "../dom.js";
 import { pick, randomInt } from "../random.js";
-import { refreshChallenge } from "../navigation-hooks.js";
+import { refreshChallenge, renderScreen } from "../navigation-hooks.js";
 import { state, save } from "../state.js";
-import { isPrizeAttempt, postPrizeWin, realJackpot } from "../rules.js";
+import { activeRoundGame, isPrizeAttempt, postPrizeWin, realJackpot } from "../rules.js";
 import { canPlay, debit } from "../economy.js";
 import { specialResultLine, challengeResultLine } from "../progression.js";
 import { playAudio, effectsEnabled, giftSound } from "../audio.js";
-import { victoryActive } from "../victory.js";
 import { symbolIcon, symbolName, renderFixedCost } from "../game-ui.js";
 
 const BOX_LOSS_SYMBOLS = ["lose", ...Object.keys(BOX_LOSS_ITEMS)];
 let roundToAnimate;
+let openingTimeout;
+
+function startBoxRound() {
+  const amount = CONFIG.boxes.BOX_COST;
+  if (activeRoundGame(state) || !debit(amount)) return;
+  state.boxes.round = { choosing: true, amount };
+  save();
+  refreshChallenge("boxes");
+  $("challenge-play").querySelector(".gift-box:not(:disabled)")?.focus({ preventScroll: true });
+}
+
+function resumeBoxOpening() {
+  clearTimeout(openingTimeout);
+  const round = state.boxes.round;
+  const remaining = (round?.openingUntil ?? 0) - Date.now();
+  if (remaining <= 0) return;
+  openingTimeout = setTimeout(() => {
+    if (state.boxes.round !== round) return;
+    if (round.openingUntil > Date.now()) resumeBoxOpening();
+    else renderScreen();
+  }, remaining);
+}
 
 function drawBox(index) {
-  if (state.boxes.round || !Number.isInteger(index) || index < 0 || index >= 3 || !debit(CONFIG.boxes.BOX_COST)) return;
+  const round = state.boxes.round;
+  if (!round?.choosing || activeRoundGame(state) !== "boxes" || !Number.isInteger(index) || index < 0 || index >= 3) return;
   if (effectsEnabled) {
     giftSound.currentTime = 0;
     playAudio(giftSound);
   }
-  markAnimation(CONFIG.visuals.BOX_OPEN_MS + CONFIG.visuals.BOX_PRIZE_DELAY_MS + CONFIG.visuals.BOX_PRIZE_MS);
+  const visuals = CONFIG.visuals;
+  const animationMs = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : Math.max(
+    visuals.BOX_OPEN_MS + 200,
+    visuals.BOX_GLOW_MS + Math.max(visuals.BOX_GLOW_DELAY_MS, 300),
+    visuals.BOX_PRIZE_MS + Math.max(visuals.BOX_PRIZE_DELAY_MS, 400)
+  );
+  markAnimation(animationMs);
   const attempt = ++state.boxes.attempts;
   const prizes = ["win", "lose", "bonus"];
   const offset = Math.floor(Math.random() * prizes.length);
@@ -54,20 +82,23 @@ function drawBox(index) {
   if (falseJackpot) contents[pick(contents.flatMap((_, i) => i === index ? [] : [i]))] = "jackpot";
   const displayed = contents.map(symbol => symbol === "lose" ? pick(BOX_LOSS_SYMBOLS) : symbol);
   const item = BOX_LOSS_ITEMS[displayed[index]];
-  const payout = settleResult("boxes", outcome, CONFIG.boxes.BOX_COST);
+  const payout = settleResult("boxes", outcome, round.amount);
   const result = chosen === "hammer" ? HAMMER_TEXT.FOUND : falseJackpot ? "Без выигрыша. " + pick(BOX_NEAR_MISS)
     : item ? "Без выигрыша. " + (specialResultLine("boxes", attempt) ?? pick(item.lines))
     : chosen === "bonus" ? "Без выигрыша. " + challengeResultLine("boxes", "bonus", attempt)
     : challengeResultLine("boxes", outcome, attempt, payout);
-  state.boxes.round = { contents: displayed, index, result, outcome };
+  state.boxes.round = { contents: displayed, index, result, outcome, openingUntil: Date.now() + animationMs };
   recordEvent("attempt", "boxes");
   offerRecoveryCard("boxes");
   save();
   roundToAnimate = state.boxes.round;
   refreshChallenge("boxes");
+  resumeBoxOpening();
 }
 
 function renderBoxes(play, round) {
+  const choosing = Boolean(round?.choosing);
+  const opened = Boolean(round?.contents);
   const animateOpening = Boolean(round) && round === roundToAnimate;
   roundToAnimate = undefined;
   const stage = document.createElement("div");
@@ -76,21 +107,21 @@ function renderBoxes(play, round) {
   boxes.className = "box-grid";
   for (let index = 0; index < 3; index++) {
     const box = button("", "gift-box", () => drawBox(index));
-    box.setAttribute("aria-label", BOXES_TEXT.LABEL(index + 1, round ? symbolName(round.contents[index]) : ""));
+    box.setAttribute("aria-label", BOXES_TEXT.LABEL(index + 1, opened ? symbolName(round.contents[index]) : ""));
     const body = new Image();
     body.className = "box-body";
-    body.src = "assets/gift-box-body.png";
+    body.src = "assets/images/games/gift-box-body.png";
     body.alt = "";
     const glow = document.createElement("span");
     glow.className = "box-glow";
     glow.setAttribute("aria-hidden", "true");
     const lid = new Image();
     lid.className = "box-lid";
-    lid.src = "assets/gift-box-lid.png";
+    lid.src = "assets/images/games/gift-box-lid.png";
     lid.alt = "";
     box.append(body, glow, lid);
-    box.disabled = Boolean(round) || !canPlay(CONFIG.boxes.BOX_COST);
-    if (round) {
+    box.disabled = !choosing;
+    if (opened) {
       box.classList.add("opened");
       if (animateOpening) box.classList.add("opening");
       if (index === round.index) box.classList.add("chosen");
@@ -100,16 +131,11 @@ function renderBoxes(play, round) {
     }
     boxes.append(box);
   }
-  const next = button(BOXES_TEXT.NEXT, "button gold", () => {
-    if (victoryActive()) return;
-    state.boxes.round = null;
-    save();
-    refreshChallenge("boxes");
-    play.querySelector(".gift-box:not(:disabled)")?.focus({ preventScroll: true });
-  });
-  next.disabled = !round || victoryActive();
+  const next = button(BOXES_TEXT.START, "button gold", startBoxRound);
+  next.disabled = Boolean(activeRoundGame(state)) || !canPlay(CONFIG.boxes.BOX_COST);
   stage.append(boxes);
-  play.replaceChildren(stage, $("challenge-result"), renderFixedCost(CONFIG.boxes.BOX_COST), next);
+  const cost = choosing ? round.amount : CONFIG.boxes.BOX_COST;
+  play.replaceChildren(stage, $("challenge-result"), renderFixedCost(cost), next);
 }
 
-export { renderBoxes, drawBox };
+export { renderBoxes, startBoxRound, drawBox, resumeBoxOpening };

@@ -2,24 +2,26 @@
 let context;
 const sounds = new Map();
 
-export function prepareGameSound(track, path) {
+export function prepareGameSound(track) {
   track.preload = "auto";
-  sounds.set(track, { path, buffer: null, source: null });
+  sounds.set(track, { path: track.src, buffer: null, source: null });
 }
 
 export function unlockGameSounds() {
   const AudioContext = globalThis.AudioContext ?? globalThis.webkitAudioContext;
   if (!AudioContext) return;
   try {
-    if (!context) {
-      context = new AudioContext();
+    if (!context || context.state === "closed") {
+      const newContext = new AudioContext();
+      context = newContext;
       for (const sound of sounds.values()) {
+        if (sound.buffer) continue;
         fetch(sound.path)
           .then(response => {
             if (!response.ok) throw new Error("Audio unavailable");
             return response.arrayBuffer();
           })
-          .then(bytes => context.decodeAudioData(bytes))
+          .then(bytes => newContext.decodeAudioData(bytes))
           .then(buffer => { sound.buffer = buffer; })
           .catch(() => {});
       }

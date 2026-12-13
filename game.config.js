@@ -4,10 +4,8 @@ export const CONFIG = {
     FORMAT_VERSION: 2,
     STORAGE_KEY: "uslugi-net:v1",
   },
-  // Пароль и минимальное число сообщений.
   story: {
     ARCHIVE_PASSWORD: "0315",
-    CHAT_MIN_MESSAGES_BEFORE_PASSWORD: 10,
   },
   // Заготовки, длина и сумма цифр.
   captcha: {
@@ -40,7 +38,7 @@ export const CONFIG = {
   },
   // Диапазоны сюжетных попыток включительно, вероятность от 0 до 1, блокировка в мс.
   progression: {
-    PRIZE_ATTEMPTS: {"slot":[1000,1000],"wheel":[20,30],"boxes":[30,40],"scratch":[25,30]},
+    PRIZE_ATTEMPTS: {"wheel":[20,30],"boxes":[30,40],"scratch":[25,30]},
     POST_PRIZE_WIN_CHANCE: 0.1,
     NEAR_MISS_FIRST: 3,
     NEAR_MISS_INTERVALS: [3,4],
@@ -70,6 +68,7 @@ export const CONFIG = {
     WIN_CHANCE_ALL: 0.05,
     // Пороги повреждений и завершённых прокрутов.
     DAMAGE_HITS: [3,6,10],
+    PRIZE_SPINS: 300,
     HINT_SPINS: 30,
     MILESTONES: [15,30,50,100,200,300,500,750,900],
     SHAKE_MS: 240,
@@ -95,7 +94,7 @@ export const CONFIG = {
     FALSE_BEFORE: 3,
     FALSE_AFTER: 6,
     // Показываем символы в начале фактического порядка стирания.
-    SECOND_SYMBOL_CHANCE: 0.35,
+    SECOND_SYMBOL_CHANCE: 0.65,
     CELLS: 6,
     MATCHES: 3,
     ERASE_FRACTION: 0.6,
@@ -112,7 +111,7 @@ export const CONFIG = {
     ACTIVE_TICK_MS: 1000,
   },
   // Пороги достижений и время уведомления.
-  achievements: { SUPPORT_GRANTS: 6, GAME_ATTEMPTS: 100, SLOT_SPINS: 1000, TOAST_MS: 4000 },
+  achievements: { SUPPORT_GRANTS: 6, GAME_ATTEMPTS: 100, TOAST_MS: 4000 },
   // Громкость от 0 до 1. Длительность записи в секундах.
   audio: {
     SLOT_VOLUME: 0.6,
@@ -147,6 +146,6 @@ export const CONFIG = {
   // Версия кеша изображений. Меняйте при замене под тем же именем.
   cache: {
     PREFIX: "podarka-net-images-",
-    VERSION: "v2",
+    VERSION: "v3",
   },
 };

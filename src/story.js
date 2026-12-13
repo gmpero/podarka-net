@@ -12,10 +12,6 @@ function chatScript() {
   return [...intro, { ...first, userText: number }, ...rest];
 }
 
-function canGivePassword(state) {
-  return state.storyComplete;
-}
-
 function advanceStory(state) {
   const action = chatScript()[state.chatStep]?.action;
   if (action === "unlockGames") {
@@ -29,4 +25,4 @@ function advanceStory(state) {
   }
 }
 
-export { chatScript, canGivePassword, advanceStory };
+export { chatScript, advanceStory };

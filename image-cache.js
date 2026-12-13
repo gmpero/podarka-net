@@ -1,9 +1,9 @@
 import { CONFIG } from "./game.config.js";
 
-// Increment the version when replacing an existing sprite at the same URL.
+// Increment the version when moving images or replacing them at the same URL.
 const cachePrefix = CONFIG.cache.PREFIX;
 const cacheName = cachePrefix + CONFIG.cache.VERSION;
-const assetDirectory = new URL("assets/", self.registration.scope);
+const assetDirectory = new URL("assets/images/", self.registration.scope);
 
 self.addEventListener("install", event => {
   event.waitUntil(self.skipWaiting());

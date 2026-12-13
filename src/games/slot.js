@@ -42,7 +42,7 @@ function renderSlot(play, round) {
   }
   const cabinetSprite = new Image();
   cabinetSprite.className = "slot-cabinet-sprite";
-  cabinetSprite.src = destroyed ? "assets/slot-cabinet-destroyed.png" : "assets/slot-cabinet.png";
+  cabinetSprite.src = destroyed ? "assets/images/games/slot-cabinet-destroyed.png" : "assets/images/games/slot-cabinet.png";
   cabinetSprite.alt = "";
   cabinetSprite.width = 1122;
   cabinetSprite.height = 1402;
@@ -70,7 +70,7 @@ function renderSlot(play, round) {
   if (damage === 1 || damage === 2) {
     const cracks = new Image();
     cracks.className = "slot-cracks";
-    cracks.src = damage === 2 ? "assets/slot-cracks-heavy.png" : "assets/slot-cracks-light.png";
+    cracks.src = damage === 2 ? "assets/images/games/slot-cracks-heavy.png" : "assets/images/games/slot-cracks-light.png";
     cracks.alt = "";
     cabinet.append(cracks);
   }

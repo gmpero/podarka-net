@@ -21,7 +21,7 @@ function newChallengeProgress() {
     numberSent: false,
     digits: {},
     giftDigits: Object.fromEntries(GAME_IDS.map(id => [id, String(Math.floor(Math.random() * 10))])),
-    prizeAttempts: Object.fromEntries(GAME_IDS.map(id => [id, randomInt(CONFIG.progression.PRIZE_ATTEMPTS[id])])),
+    prizeAttempts: Object.fromEntries(Object.entries(CONFIG.progression.PRIZE_ATTEMPTS).map(([id, range]) => [id, randomInt(range)])),
     slot: { attempts: 0, stake: "min", round: null },
     boxes: { attempts: 0, round: null },
     scratch: { attempts: 0, round: null },

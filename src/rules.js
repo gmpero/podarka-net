@@ -12,6 +12,7 @@ function wheelOutcome(state, spinNumber, stakeId, random = Math.random) {
 }
 
 function isPrizeAttempt(state, id, attempt) {
+  if (id === "slot") return !(id in state.digits) && attempt >= CONFIG.slot.PRIZE_SPINS;
   return !(id in state.digits) && attempt >= (id === "boxes" ? state.boxes.digitAt ?? Infinity : state.prizeAttempts[id]);
 }
 
@@ -31,8 +32,17 @@ function isVictoryActive(state, now = Date.now()) {
   return Boolean(state.victory?.game) && state.victory.until > now;
 }
 
+function activeRoundGame(state) {
+  if (state.pendingSpin) return "wheel";
+  if (state.slot.round?.endAt) return "slot";
+  if (isVictoryActive(state)) return state.victory.game;
+  if (state.scratch.round && !state.scratch.round.result) return "scratch";
+  if (state.boxes.round?.choosing || state.boxes.round?.openingUntil > Date.now()) return "boxes";
+  return null;
+}
+
 function realJackpot(state, random = Math.random) {
   return state.storyComplete && random() < CONFIG.progression.REAL_JACKPOT_CHANCE;
 }
 
-export { realJackpot, wheelOutcome, slotOutcome, isPrizeAttempt, postPrizeWin, isVictoryActive };
+export { realJackpot, wheelOutcome, slotOutcome, isPrizeAttempt, postPrizeWin, isVictoryActive, activeRoundGame };

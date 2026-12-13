@@ -30,7 +30,7 @@ function showVictory(withSound = false) {
     $("victory-digit").textContent = kind === "real" ? "+" + payout : isHammer ? "" : state.digits[game];
     if (isHammer) {
       const hammer = new Image();
-      hammer.src = "assets/item-hammer.png";
+      hammer.src = "assets/images/games/item-hammer.png";
       hammer.alt = HAMMER_TEXT.NAME;
       $("victory-digit").append(hammer);
       $("hammer-reward-title").textContent = HAMMER_TEXT.TITLE;

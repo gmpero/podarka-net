@@ -12,6 +12,14 @@ button, input { font: inherit; }
 button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 button:disabled { cursor: default; opacity: .57; }
 button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3px solid #ffe375; outline-offset: 3px; }
+@media (hover: none) and (pointer: coarse) {
+  :is(form, dialog, .agreement-panel, .composer, .sound-settings) {
+    -webkit-tap-highlight-color: transparent;
+  }
+  :root:not(.keyboard-navigation) :is(form, dialog, .agreement-panel, .composer, .sound-settings) :focus-visible {
+    outline: none;
+  }
+}
 .game {
   position: relative;
   isolation: isolate;
@@ -30,7 +38,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
   position: absolute;
   z-index: -1;
   inset: 0;
-  background: linear-gradient(0deg, #1a0c39aa, transparent 45%, #190b4044), url("assets/bg-main.png") center / cover no-repeat;
+  background: linear-gradient(0deg, #1a0c39aa, transparent 45%, #190b4044), url("assets/images/backgrounds/bg-main.png") center / cover no-repeat;
 }
 .topbar {
   display: flex;
@@ -102,7 +110,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
   pointer-events: none;
   inset: auto 3% calc(100% - 19px);
   aspect-ratio: 690 / 220;
-  background: url("assets/captcha-snow.png") center top / 100% auto no-repeat;
+  background: url("assets/images/backgrounds/captcha-snow.png") center top / 100% auto no-repeat;
 }
 .captcha-card h1 { margin: 0; font-size: 1.37rem; font-weight: 1000; }
 .seed {
@@ -147,7 +155,23 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
 .green { --edge: #22571d; background: linear-gradient(#92d834, #39971c); color: #fff; text-shadow: 0 2px #245b17; }
 .gold { --edge: #a35914; background: linear-gradient(#ffe269, #ffad1a); color: #4d1c09; }
 .chat-screen { display: flex; flex-direction: column; }
-.chat-log { flex: 1; min-width: 0; min-height: 0; overflow: hidden auto; padding: 18px 13px 12px; }
+.chat-log {
+  --chat-inset: 13px;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden auto;
+  padding: 18px var(--chat-inset) 12px;
+}
+.chat-unread-divider {
+  margin: 0 calc(-1 * var(--chat-inset)) 12px;
+  padding: 5px 10px;
+  background: #8650bf66;
+  color: #f5e5ff;
+  font-size: .82rem;
+  text-align: center;
+}
 .message { display: flex; align-items: flex-end; gap: 8px; margin: 0 0 12px; }
 .message img { width: 43px; height: 43px; border: 2px solid #f9c5ff; border-radius: 50%; object-fit: cover; background: #6746a1; box-shadow: 0 2px 4px #180925; }
 .bubble {
@@ -306,6 +330,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
   font-weight: 900;
 }
 .navigation button[aria-current="page"] { background: linear-gradient(#ffe579, #ffb32c); color: #452117; border-color: #fff1a0; box-shadow: inset 0 -3px 0 #e28c1c; }
+.navigation button[aria-disabled="true"] { opacity: .57; cursor: default; }
 @media (max-width: 360px) { .captcha-card { padding-inline: 12px; } .wheel-header { font-size: .86rem; } }
 @media (prefers-reduced-motion: reduce) { .wheel-arrow.bounce { animation: none; } }
 

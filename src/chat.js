@@ -7,10 +7,31 @@ import { $, button } from "./dom.js";
 import { renderScreen } from "./navigation-hooks.js";
 import { state, save } from "./state.js";
 import { minimumCost, credit } from "./economy.js";
-import { chatScript, canGivePassword, advanceStory } from "./story.js";
+import { chatScript, advanceStory } from "./story.js";
+import { activeRoundGame } from "./rules.js";
 
 let replyTimeout;
 let composerRevision = 0;
+let firstUnread;
+
+function closeChat() {
+  firstUnread = undefined;
+}
+
+function chatComposer(script) {
+  const storyOrPending = state.support.pending ?? script[state.chatStep];
+  const request = storyOrPending ? null : supportRequest();
+  const current = storyOrPending ?? request;
+  const waiting = state.replyAt !== null || state.nextPhraseAt !== null;
+  return { current, waiting, canSend: Boolean(current) && !waiting, request };
+}
+
+function renderSupportShortcut() {
+  const { canSend, request } = chatComposer(chatScript());
+  const hidden = Boolean(activeRoundGame(state)) || !(canSend && request);
+  $("wheel-help").hidden = hidden;
+  $("challenge-help").hidden = hidden;
+}
 
 function message(type, text, typing = false, speaker) {
   const row = document.createElement("div");
@@ -22,7 +43,7 @@ function message(type, text, typing = false, speaker) {
   bubble.setAttribute("aria-label", name + ". " + text);
   if (asset) {
     const avatar = new Image();
-    avatar.src = "assets/" + asset;
+    avatar.src = "assets/images/chat/" + asset;
     avatar.alt = "";
     row.append(avatar);
     if (!typing) {
@@ -38,31 +59,44 @@ function message(type, text, typing = false, speaker) {
 
 function renderChat() {
   const revision = ++composerRevision;
+  const openingUnread = state.unread > 0;
+  if (openingUnread) {
+    firstUnread = state.incoming.filter(entry => entry.type !== "system").at(-state.unread);
+  }
   markChatRead();
   const script = chatScript();
   const log = $("chat-log");
   const composer = $("composer");
   const rows = [message("bot", CONTENT.TEXTS.CHAT_GREETING)];
-  const showPassword = canGivePassword(state);
+  const previousScroll = log.scrollTop;
+  let divider;
+  function appendIncoming(entry) {
+    if (entry === firstUnread) {
+      divider = document.createElement("div");
+      divider.className = "chat-unread-divider";
+      divider.textContent = CHAT_TEXT.UNREAD;
+      rows.push(divider);
+    }
+    rows.push(message(entry.type, entry.text, false, entry.name));
+  }
+  const showPassword = state.storyComplete;
   for (let index = 0; index <= state.chatStep; index++) {
     const requests = state.support.messages.map((request, order) => ({ request, order })).filter(entry => entry.request.chatStep === index);
     const incoming = state.incoming.filter(entry => entry.chatStep === index);
     for (const { request, order } of requests) {
-      for (const entry of incoming.filter(item => item.order === order)) rows.push(message(entry.type, entry.text, false, entry.name));
+      for (const entry of incoming.filter(item => item.order === order)) appendIncoming(entry);
       rows.push(message("user", request.userText), message("bot", request.botReply));
     }
-    for (const entry of incoming.filter(item => !requests.some(request => request.order === item.order))) rows.push(message(entry.type, entry.text, false, entry.name));
+    for (const entry of incoming.filter(item => !requests.some(request => request.order === item.order))) appendIncoming(entry);
     if (index === state.chatStep) break;
     const entry = script[index];
     if (!entry) continue;
     rows.push(message("user", entry.userText), message("bot", entry.botReply, false, entry.speaker));
     if (entry.action === "givePassword" && showPassword) rows.push(message("bot", CONTENT.TEXTS.FINAL.replace("[PASSWORD]", () => state.password), false, "archive"));
   }
-  const current = state.support.pending ?? script[state.chatStep] ?? supportRequest();
-  const waiting = state.replyAt !== null || state.nextPhraseAt !== null;
+  const { current, waiting, canSend } = chatComposer(script);
   if (current && state.replyAt !== null) rows.push(message("user", current.userText), message("bot", CHAT_TEXT.TYPING, true, current.speaker));
   log.replaceChildren(...rows);
-  const canSend = Boolean(current) && !waiting;
   const submit = () => {
     if (canSend && revision === composerRevision) sendMessage();
   };
@@ -75,7 +109,7 @@ function renderChat() {
   const completed = $("chat-completed");
   completed.textContent = CHAT_TEXT.COMPLETE;
   completed.hidden = !showPassword || Boolean(current) || waiting;
-  log.scrollTop = log.scrollHeight;
+  log.scrollTop = divider ? (openingUnread ? divider.offsetTop : previousScroll) : log.scrollHeight;
 }
 
 function sendMessage() {
@@ -93,7 +127,11 @@ function sendSupportRequest() {
   if (state.support.pending || state.replyAt !== null || state.nextPhraseAt !== null) return;
   const request = supportRequest();
   if (!request) return;
-  if (request.recoveryHint) state.recoveryHintUsed = true;
+  if (request.recoveryHint) {
+    state.recoveryHintUsed = true;
+    const card = state.recoveryCards.find(entry => !entry.redeemed);
+    if (card) card.hintHandled = true;
+  }
   if (request.welcomeHint) state.welcomeHintUsed = true;
   if (request.coins > 0) state.support.requestedAtZero = true;
   state.support.pending = { ...request, chatStep: state.chatStep };
@@ -145,6 +183,7 @@ function scheduleReply() {
     state.nextPhraseAt = null;
     save();
     if (state.activeTab === "chat" && state.agreement.accepted) renderChat();
+    else renderSupportShortcut();
   }
 }
 
@@ -181,4 +220,4 @@ function initChat() {
   initChatEvents(renderChat);
 }
 
-export { renderChat, initChat, scheduleReply, cancelReply };
+export { renderChat, closeChat, renderSupportShortcut, initChat, scheduleReply, cancelReply };

@@ -11,10 +11,10 @@ function giftNumber() {
 }
 
 function specialResultLine(id, attempt) {
-  const reminder = id in state.digits && (attempt === state.prizeAttempts[id] + 1 || attempt % CONFIG.progression.REMINDER_EVERY === 0);
+  const target = id === "slot" ? CONFIG.slot.PRIZE_SPINS : state.prizeAttempts[id];
+  const done = id in state.digits;
+  const reminder = done && (attempt === target + 1 || attempt % CONFIG.progression.REMINDER_EVERY === 0);
   if (id === "slot") {
-    const target = state.prizeAttempts.slot;
-    const done = id in state.digits;
     if (!done && attempt === target - 1) return VALERA_MILESTONES.at(-2);
     const index = CONFIG.slot.MILESTONES.indexOf(attempt);
     if (index >= 0 && index < VALERA_MILESTONES.length - 2 &&
