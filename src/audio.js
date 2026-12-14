@@ -39,6 +39,8 @@ const extraEffects = Object.fromEntries(["jackpot", "coin", "hit", "valera-break
 const effectTracks = [wheelSound, slotSound, scratchSound, giftSound, ...Object.values(extraEffects)];
 prepareGameSound(wheelSound);
 prepareGameSound(slotSound);
+prepareGameSound(scratchSound);
+prepareGameSound(giftSound);
 prepareGameSound(extraEffects.coin);
 prepareGameSound(extraEffects.jackpot);
 prepareGameSound(extraEffects["valera-break"]);
@@ -46,6 +48,16 @@ prepareGameSound(extraEffects["valera-break"]);
 export function playEffect(name) {
   if (!effectsEnabled) return;
   playGameTrack(extraEffects[name]);
+}
+
+export function playScratchSound() {
+  if (!effectsEnabled || gameSoundPlaying(scratchSound)) return;
+  playGameTrack(scratchSound);
+}
+
+export function playGiftSound() {
+  if (!effectsEnabled) return;
+  playGameTrack(giftSound);
 }
 const wheelSoundDuration = CONFIG.audio.WHEEL_RECORDING_SECONDS;
 
@@ -151,4 +163,4 @@ function stopJackpotSound() {
   stopGameSound(extraEffects.jackpot);
 }
 
-export { initAudio, playAudio, playWheelSound, playSlotSound, stopGameSound, stopJackpotSound, effectsEnabled, wheelSound, slotSound, scratchSound, giftSound };
+export { initAudio, playAudio, playWheelSound, playSlotSound, stopGameSound, stopJackpotSound, effectsEnabled, wheelSound, slotSound };

@@ -35,7 +35,7 @@ function newGame() {
     formatVersion: CONFIG.storage.FORMAT_VERSION,
     agreement: { accepted: false, revealed: 1, checked: [] },
     storyComplete: false, password: null, hammer: { earned: false, held: false, used: false },
-    achievements: {}, hints: {}, incoming: [], unread: 0, activeCardMs: 0, postStoryMs: 0,
+    achievements: {}, hints: {}, incoming: [], unread: 0, postStoryMs: 0,
     currentScreen: "captcha", captchaDone: false, seed, draft: seed,
     rulesShown: 1, balance: CONFIG.economy.START_BALANCE, ...newChallengeProgress(),
     spinCount: 0, jackpotDone: false, chatStep: 0, activeTab: "chat",

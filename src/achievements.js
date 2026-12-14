@@ -9,10 +9,10 @@ const notifications = [];
 let timeout;
 let activeToast;
 
-function achievementIcon(filename) {
+function achievementIcon(path) {
   const image = new Image();
   image.className = "achievement-icon";
-  image.src = "assets/images/ui/" + filename;
+  image.src = path;
   image.alt = "";
   return image;
 }
@@ -97,7 +97,7 @@ export function initAchievements() {
       title.textContent = earned ? name : ACHIEVEMENT_TEXT.LOCKED;
       detail.textContent = earned ? describe(CONFIG) : domain;
       copy.append(title, detail);
-      row.append(achievementIcon(earned ? icon : "achievement-question.png"), copy);
+      row.append(achievementIcon(earned ? icon : "assets/images/ui/achievement-question.png"), copy);
       return row;
     }));
     $("achievement-dialog").showModal();

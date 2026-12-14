@@ -12,7 +12,7 @@ import { state, save } from "../state.js";
 import { activeRoundGame, isPrizeAttempt, postPrizeWin, realJackpot } from "../rules.js";
 import { canPlay, debit } from "../economy.js";
 import { specialResultLine, challengeResultLine } from "../progression.js";
-import { playAudio, effectsEnabled, giftSound } from "../audio.js";
+import { playGiftSound } from "../audio.js";
 import { symbolIcon, symbolName, renderFixedCost } from "../game-ui.js";
 
 const BOX_LOSS_SYMBOLS = ["lose", ...Object.keys(BOX_LOSS_ITEMS)];
@@ -43,10 +43,7 @@ function resumeBoxOpening() {
 function drawBox(index) {
   const round = state.boxes.round;
   if (!round?.choosing || activeRoundGame(state) !== "boxes" || !Number.isInteger(index) || index < 0 || index >= 3) return;
-  if (effectsEnabled) {
-    giftSound.currentTime = 0;
-    playAudio(giftSound);
-  }
+  playGiftSound();
   const visuals = CONFIG.visuals;
   const animationMs = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : Math.max(
     visuals.BOX_OPEN_MS + 200,

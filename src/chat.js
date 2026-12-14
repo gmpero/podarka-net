@@ -108,7 +108,7 @@ function renderChat() {
   composer.replaceChildren(phrase, send);
   const completed = $("chat-completed");
   completed.textContent = CHAT_TEXT.COMPLETE;
-  completed.hidden = !showPassword || Boolean(current) || waiting;
+  completed.hidden = !state.storyComplete;
   log.scrollTop = divider ? (openingUnread ? divider.offsetTop : previousScroll) : log.scrollHeight;
 }
 
@@ -127,11 +127,7 @@ function sendSupportRequest() {
   if (state.support.pending || state.replyAt !== null || state.nextPhraseAt !== null) return;
   const request = supportRequest();
   if (!request) return;
-  if (request.recoveryHint) {
-    state.recoveryHintUsed = true;
-    const card = state.recoveryCards.find(entry => !entry.redeemed);
-    if (card) card.hintHandled = true;
-  }
+  if (request.recoveryHint) state.recoveryHintUsed = true;
   if (request.welcomeHint) state.welcomeHintUsed = true;
   if (request.coins > 0) state.support.requestedAtZero = true;
   state.support.pending = { ...request, chatStep: state.chatStep };

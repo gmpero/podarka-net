@@ -12,7 +12,7 @@ import { state, save } from "../state.js";
 import { isPrizeAttempt, postPrizeWin, realJackpot, isVictoryActive } from "../rules.js";
 import { canPlay, debit } from "../economy.js";
 import { challengeResultLine } from "../progression.js";
-import { playAudio, effectsEnabled, scratchSound } from "../audio.js";
+import { playScratchSound } from "../audio.js";
 import { symbolIcon, symbolName, renderFixedCost } from "../game-ui.js";
 
 const SCRATCH_SYMBOLS = ["win", "bonus", "lose", "red-bauble", "green-bauble", ...Object.keys(SCRATCH_ART_NAMES)];
@@ -137,7 +137,7 @@ function bindScratchGesture(grid) {
     if (now - lastFeedback < CONFIG.scratch.FEEDBACK_MS) return;
     lastFeedback = now;
     markAnimation(CONFIG.scratch.FLAKE_MS);
-    if (effectsEnabled && scratchSound.paused) playAudio(scratchSound);
+    playScratchSound();
     if (reducedMotion.matches) return;
     const bounds = cell.getBoundingClientRect();
     const flake = document.createElement("span");

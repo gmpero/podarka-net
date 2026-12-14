@@ -1,6 +1,6 @@
 import { gameEffectRunning } from "./game-activity.js";
 import { CONFIG } from "../game.config.js";
-import { CHAT_SERIES, CHAT_TEXT } from "./content/chat.js";
+import { CHAT_SERIES } from "./content/chat.js";
 import { $ } from "./dom.js";
 import { state, save } from "./state.js";
 import { playEffect } from "./audio.js";
@@ -25,27 +25,24 @@ export function markChatRead() {
   renderChatBadge();
 }
 
-function achievementHintNeeded(id) {
-  return id === "jackpot" ? !state.achievements.jackpot : ["cards", "support", "games", "hammer", "slot"].some(key => !state.achievements[key]);
+function finaleHintNeeded() {
+  return state.storyComplete && !(state.hints.dossier?.index >= 2 || state.hints.jackpot?.index >= 2) &&
+    ["cards", "support", "games", "hammer", "slot", "jackpot"].some(key => !state.achievements[key]);
 }
 
-function canSend(id) {
-  if (id === "card") {
-    const lookingForCard = !state.cardFound && !state.pinSeen && !state.welcomeHintUsed;
-    return state.gamesUnlocked && !state.cardActivated && (lookingForCard || Boolean(state.hints.card)) &&
-      state.activeCardMs >= CONFIG.chat.CARD_HINT_ACTIVE_MS;
+function canSend(id, recoveryCard) {
+  if (id === "recoveryCard") {
+    return state.hints.recoveryCard?.index >= 2 || recoveryCard?.hintActiveMs >= CONFIG.chat.CARD_HINT_ACTIVE_MS;
   }
   if (id === "slot") return state.slot.attempts - Number(Boolean(state.slot.round?.endAt)) >= CONFIG.slot.HINT_SPINS && !state.hammer.earned && !("slot" in state.digits);
-  if (!state.storyComplete) return false;
-  const due = CONFIG.chat.POST_STORY_HINT_MS * (id === "jackpot" ? 2 : 1);
-  return achievementHintNeeded(id) && state.postStoryMs >= due;
+  return state.hints.finale?.index >= 1 || (finaleHintNeeded() && state.postStoryMs >= CONFIG.chat.POST_STORY_HINT_MS);
 }
 
 function seriesLines(id) {
   const [name, lines, reply] = CHAT_SERIES[id];
-  return [[
-    "system", "К чату подключился " + name
-  ], ...lines.map(line => ["guest", line, name]), ["system", name + " забанен"], ["bot", reply, "admin"]];
+  const messages = lines.map(line => ["guest", line, name]);
+  if (id !== "finale") messages.unshift(["system", "К чату подключился " + name]);
+  return [...messages, ["system", name + " забанен"], ["bot", reply, "admin"]];
 }
 
 function flushChatSounds() {
@@ -74,21 +71,19 @@ export function tickChatEvents(renderChat, elapsed) {
   if (lastState !== state) {
     sounds.clear();
     announced.clear();
-    for (const [id, hint] of Object.entries(state.hints)) if (hint.index > 1) announced.add(id);
+    for (const [id, hint] of Object.entries(state.hints)) if (hint.index > (id === "finale" ? 0 : 1)) announced.add(id);
     lastState = state;
   }
-  const cardClock = state.gamesUnlocked && !state.cardActivated && !state.hints.card?.done &&
-    !state.cardFound && !state.pinSeen && !state.welcomeHintUsed;
-  const recoveryCard = state.gamesUnlocked && state.balance === 0 &&
-    state.recoveryCards.find(card => !card.redeemed && !card.found && !card.pinSeen && !card.hintHandled);
-  const storyClock = state.storyComplete && ["dossier", "jackpot"].some(id => !state.hints[id]?.done && achievementHintNeeded(id));
-  if (cardClock) state.activeCardMs += elapsed;
+  const firstRecovery = state.recoveryCards[0];
+  const recoveryCard = state.gamesUnlocked && state.cardActivated && !state.hints.recoveryCard?.done &&
+    firstRecovery && !firstRecovery.redeemed && !firstRecovery.found && !firstRecovery.pinSeen && firstRecovery;
+  const storyClock = !state.hints.finale && finaleHintNeeded();
   if (recoveryCard) recoveryCard.hintActiveMs = (recoveryCard.hintActiveMs ?? 0) + elapsed;
   if (storyClock) state.postStoryMs += elapsed;
   const now = Date.now();
   const active = Object.keys(CHAT_SERIES).find(id => state.hints[id] && !state.hints[id].done) ??
-    Object.keys(CHAT_SERIES).find(id => !state.hints[id]?.done && canSend(id));
-  if (active && !canSend(active)) state.hints[active].done = true;
+    Object.keys(CHAT_SERIES).find(id => !state.hints[id]?.done && canSend(id, recoveryCard));
+  if (active && !canSend(active, recoveryCard)) state.hints[active].done = true;
   else if (active && state.replyAt === null && state.nextPhraseAt === null) {
     const hint = state.hints[active] ??= { index: 0, nextAt: now, done: false };
     if (now >= hint.nextAt) {
@@ -99,15 +94,8 @@ export function tickChatEvents(renderChat, elapsed) {
       addIncoming(renderChat, active, type, text, name);
     }
   }
-  const recoveryHintReady = recoveryCard && recoveryCard.hintActiveMs >= CONFIG.chat.CARD_HINT_ACTIVE_MS &&
-    !active && state.replyAt === null && state.nextPhraseAt === null;
-  if (recoveryHintReady) {
-    recoveryCard.hintHandled = true;
-    addIncoming(renderChat, `recovery-${state.recoveryCards.indexOf(recoveryCard)}`, "guest",
-      CHAT_TEXT.RECOVERY_REMINDER, CHAT_TEXT.RECOVERY_REMINDER_SPEAKER);
-  }
   flushChatSounds();
-  if (active || recoveryHintReady || (elapsed && (cardClock || recoveryCard || storyClock))) save();
+  if (active || (elapsed && (recoveryCard || storyClock))) save();
 }
 
 export function initChatEvents(renderChat) {
