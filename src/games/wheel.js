@@ -14,7 +14,7 @@ import { wheelOutcome, isPrizeAttempt } from "../rules.js";
 import { stakes, canPlay, debit, winPayout } from "../economy.js";
 import { specialResultLine, takeNearMiss } from "../progression.js";
 import { playWheelSound, stopGameSound, wheelSound } from "../audio.js";
-import { renderAttempts, renderRoundNavigation } from "../game-ui.js";
+import { renderAttempts, renderRoundNavigation, symbolIcon } from "../game-ui.js";
 
 let spinAnimations = [];
 let spinTimeout;
@@ -165,8 +165,7 @@ function initWheel() {
   const disk = $("disk");
   CONFIG.wheel.WHEEL_SECTORS.forEach((kind, index) => {
     const radians = index * sectorAngle * Math.PI / 180;
-    const icon = new Image();
-    icon.src = `assets/icon-${kind}.png`;
+    const icon = symbolIcon(kind);
     icon.alt = "";
     icon.className = `wheel-icon ${kind}`;
     icon.style.left = `${50 + 31 * Math.sin(radians)}%`;

@@ -15,6 +15,9 @@ import { renderBoxes } from "./games/boxes.js";
 import { renderScratch } from "./games/scratch.js";
 import { renderAttempts, renderRoundNavigation } from "./game-ui.js";
 import { activeRoundGame } from "./rules.js";
+import { closeRobotCheck } from "./robot-check.js";
+import { canInstallAdblock, closeAdblockDialogs, showScratchLicense } from "./adblock.js";
+import { syncMusicZone } from "./audio.js";
 
 const GAME_ART = {
   slot: "slot-cabinet.png",
@@ -27,7 +30,7 @@ function showGameWelcome(tab) {
   const dialog = $("game-welcome");
   if (dialog.open && dialog.dataset.game !== tab) dialog.close();
   const welcome = CONTENT.GAME_WELCOMES[tab];
-  if (!welcome || dialog.open || state.gameWelcomesShown[tab] || !$("startup-loader").hidden) return;
+  if (!welcome || dialog.open || $("scratch-license").open || state.gameWelcomesShown[tab] || !$("startup-loader").hidden) return;
   const [title, note, enter] = welcome;
   $("game-welcome-title").textContent = title;
   $("game-welcome-note").textContent = note;
@@ -52,7 +55,10 @@ function renderScreen() {
   $("agreement").hidden = !pastCaptcha || cabinet;
   const tab = cabinet && state.gamesUnlocked ? state.activeTab : "chat";
   if (displayedTab === "slot" && tab !== "slot") leaveSlot();
+  if (displayedTab === "scratch" && tab !== "scratch") closeRobotCheck();
+  if (displayedTab !== tab && (displayedTab === "scratch" || displayedTab === "games")) closeAdblockDialogs();
   displayedTab = tab;
+  syncMusicZone();
   $("chat").hidden = !cabinet || tab !== "chat";
   if ($("chat").hidden) closeChat();
   $("wheel").hidden = !cabinet || tab !== "wheel";
@@ -118,6 +124,7 @@ function renderGames() {
   }));
   $("lost-card").hidden = state.cardActivated;
   $("open-topup").hidden = state.cardActivated && !state.recoveryCards.some(card => !card.redeemed);
+  $("open-adblock").hidden = !canInstallAdblock();
   $("return-with-number").hidden = !giftNumber() || state.numberSent;
 }
 
@@ -164,7 +171,10 @@ function renderChallenge(id) {
     renderSlot(play, round);
   }
   if (id === "boxes") renderBoxes(play, round);
-  if (id === "scratch") renderScratch(play, round);
+  if (id === "scratch") {
+    renderScratch(play, round);
+    showScratchLicense();
+  }
 }
 
 export { renderScreen, selectTab, showGameWelcome, renderChallenge };

@@ -38,7 +38,7 @@ export const CONFIG = {
   },
   // Диапазоны сюжетных попыток включительно, вероятность от 0 до 1, блокировка в мс.
   progression: {
-    PRIZE_ATTEMPTS: {"wheel":[20,30],"boxes":[30,40],"scratch":[25,30]},
+    PRIZE_ATTEMPTS: {"wheel":[20,30],"boxes":[30,40],"scratch":[35,40]},
     POST_PRIZE_WIN_CHANCE: 0.1,
     NEAR_MISS_FIRST: 3,
     NEAR_MISS_INTERVALS: [3,4],
@@ -81,6 +81,22 @@ export const CONFIG = {
     REEL_MS: 110,
   },
   // Цена в монетах.
+  adblock: {
+    KEY: "ADIOSVALERA",
+    INSTALL_MS: 4800,
+    UPDATE_MS: 50,
+    STAGE_ENDS: [15, 30, 45, 65, 85, 100],
+    PAUSES: [[62, 5000], [99, 20000]],
+  },
+  valeraAds: {
+    WARNING_HIT: 6,
+    ACTIVATE_HIT: 7,
+    MAX_WINDOWS: 8,
+    WINDOWS_PER_CLOSE: 2,
+    CHAT_HINT_CLOSES: 30,
+    SOUND_INTERVAL_MS: 350,
+    SOUND_VOLUME: 0.32,
+  },
   boxes: {
     BOX_COST: 75,
     AFTER_HAMMER: [5,10],
@@ -90,6 +106,9 @@ export const CONFIG = {
   // Цена в монетах, вероятность и доля стирания от 0 до 1, длительности в мс.
   scratch: {
     SCRATCH_COST: 100,
+    LICENSE_ATTEMPTS: [30, 40],
+    CHECK_ATTEMPTS: [[5, 10], [15, 20], [25, 30]],
+    EVENT_PRIORITY: ["jackpot", "check", "license"],
     SCRATCH_WIN_CHANCE: 0.33,
     FALSE_BEFORE: 3,
     FALSE_AFTER: 6,
@@ -102,6 +121,38 @@ export const CONFIG = {
     FLAKE_MS: 210,
   },
   // Задержка реплик в мс.
+  robotCheck: {
+    DURATION_MS: 20000,
+    TARGET_MS: 1050,
+    FAST_TARGET_MS: 650,
+    SPAWN_DELAY_MS: 160,
+    TARGET_PX: 64,
+    FIRST_CHECK_HITS: 15,
+    MISS_POINTS: 5,
+    HINT_FAILURES: 3,
+    EXTRA_TIME_FRACTION: 0.15,
+    EXTRA_TIME_STEP_FRACTION: 0.10,
+    EXTRA_TIME_MAX_FRACTION: 0.50,
+    SECOND_PHASE_HITS: 8,
+    SECOND_CHECK_HIT_POINTS: 5,
+    AUTO_POINTS_PER_SECOND: 5,
+    AUTO_HIT_PENALTY: 15,
+    AUTO_TICK_MS: 40,
+    AUTO_ADAPT_FRACTION: 0.15,
+    AUTO_ADAPT_STEP_FRACTION: 0.10,
+    AUTO_ADAPT_MAX_FRACTION: 0.50,
+    THIRD_DURATION_MS: 20000,
+    THIRD_TARGET_MS: 1100,
+    THIRD_HIT_POINTS: 8,
+    BOMB_HIT_PENALTY: 10,
+    BOMB_CHANCE: 0.35,
+    BOMB_CHANCE_STEP: 0.05,
+    MIN_BOMB_CHANCE: 0.15,
+    MAX_CONSECUTIVE_BOMBS: 2,
+    THIRD_OBJECT_GROUP_SIZE: 6,
+    THIRD_MISTAKE_LIMIT: 2,
+    BOMB_BLAST_MS: 250,
+  },
   chat: {
     CHAT_TYPING_DELAY_MS: 2000,
     NEXT_PHRASE_MS: 2000,
@@ -130,6 +181,23 @@ export const CONFIG = {
     SLOW_MS: 20000,
     PARALLEL_IMAGES: 6,
     SEEN_KEY: "podarka-net:startup-seen",
+  },
+  // Музыка по зонам, громкость от 0 до 1.
+  music: {
+    FADE_MS: 260,
+    FALLBACK: { file: "assets/audio/music/club-stride-dynamic.wav", volume: 0.65 },
+    ZONES: {
+      loading: null,
+      intro: null,
+      chat: null,
+      games: { file: "assets/audio/music/valerasonggmpro.mp3", volume: 1 },
+      wheel: null,
+      slot: null,
+      boxes: null,
+      scratch: null,
+      robot: null,
+      finale: null,
+    },
   },
   // Длительности и задержки CSS-анимаций в мс, целые числа от 0.
   visuals: {

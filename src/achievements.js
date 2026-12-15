@@ -31,6 +31,12 @@ function checkSlotAchievement() {
   if (completedSlotSpins() >= CONFIG.slot.PRIZE_SPINS) unlock("slot");
 }
 
+export function checkScritchyAchievements() {
+  const checks = state.scratch.special;
+  if (state.slot.adDefense?.installed) unlock("adblock");
+  if (checks?.checkAt.length && checks.checksPassed >= checks.checkAt.length) unlock("human");
+}
+
 export function recordEvent(event, game) {
   const { SUPPORT_GRANTS, GAME_ATTEMPTS } = CONFIG.achievements;
   if (event === "story" || event === "jackpot" || event === "hammer") unlock(event);
@@ -48,7 +54,8 @@ export function recordEvent(event, game) {
 
 export function renderAchievementUI(hub) {
   $("achievement-paper").hidden = !hub || !Object.keys(state.achievements).length;
-  if (timeout || !notifications.length || !$("startup-loader").hidden || (isVictoryActive(state) && state.victory.kind !== "win")) return;
+  if (timeout || !notifications.length || !$("startup-loader").hidden ||
+      document.querySelector("dialog[open]") || (isVictoryActive(state) && state.victory.kind !== "win")) return;
   activeToast = notifications.shift();
   const [icon, name] = ACHIEVEMENTS[activeToast];
   const toast = $("achievement-toast");
@@ -82,6 +89,8 @@ export function resetAchievementUI() {
 
 export function initAchievements() {
   checkSlotAchievement();
+  checkScritchyAchievements();
+  document.addEventListener("close", () => renderAchievementUI(!$("games").hidden), true);
   $("achievement-title").textContent = ACHIEVEMENT_TEXT.TITLE;
   $("achievement-department").textContent = ACHIEVEMENT_TEXT.DEPARTMENT;
   $("achievement-footnote").textContent = ACHIEVEMENT_TEXT.FOOTNOTE;

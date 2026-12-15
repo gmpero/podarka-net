@@ -140,6 +140,7 @@
           </div>
           <div class="challenge-list" id="challenge-list"></div>
           <button class="button hub-topup" id="open-topup" type="button">Пополнить баланс</button>
+          <button class="button green" id="open-adblock" type="button" aria-haspopup="dialog" hidden>Установить блокировщик рекламы</button>
           <button class="button gold" id="return-with-number" type="button" hidden>Отнести номер в поддержку</button>
           <button class="club-card lost-card" id="lost-card" type="button" aria-label="Спрятанная бонусная карта"><span>Клуб Подарка.нет</span></button>
         </div>
@@ -157,6 +158,7 @@
         <p class="result" id="challenge-result" role="status"></p>
         <button class="button green" id="challenge-help" type="button">Связаться с поддержкой</button>
       </div>
+      <div id="valera-ads" aria-label="Рекламные окна Валеры" hidden></div>
     </section>
 
     <dialog class="wheel-welcome club-dialog" id="card-dialog" aria-labelledby="card-title">
@@ -212,6 +214,90 @@
         <button class="button green" id="wheel-help" type="button">Связаться с поддержкой</button>
       </div>
     </section>
+
+    <dialog class="wheel-welcome scratch-license" id="scratch-license" aria-labelledby="scratch-license-title">
+      <span class="adblock-logo" aria-hidden="true">✓</span>
+      <h2 id="scratch-license-title"></h2>
+      <p>Поздравляем! Вы получили бессрочную лицензию на блокировщик рекламы.</p>
+      <dl class="license-details">
+        <dt>Лицензионный ключ</dt><dd id="scratch-license-key"></dd>
+        <dt>Тип лицензии</dt><dd>Premium</dd>
+        <dt>Срок действия</dt><dd>Бессрочно</dd>
+        <dt>Защищаемых устройств</dt><dd>1</dd>
+      </dl>
+      <p class="scratch-license-note">Для установки блокировщика перейдите в меню испытаний. Валера не одобряет вашу покупку.*</p>
+      <button class="button gold" id="claim-scratch-license" type="button">Забрать лицензию</button>
+    </dialog>
+
+    <dialog class="retro-window adblock-installer" id="adblock-installer" aria-labelledby="adblock-title">
+      <header class="retro-titlebar">
+        <strong id="adblock-title"></strong>
+        <button class="retro-close" id="adblock-close" type="button" aria-label="Закрыть установщик">×</button>
+      </header>
+      <div class="adblock-content">
+        <div id="adblock-setup">
+          <div class="adblock-brand">
+            <span class="adblock-logo" aria-hidden="true">✓</span>
+            <div><h2 id="adblock-name"></h2><p>Мастер установки блокировщика рекламы</p></div>
+          </div>
+          <dl class="license-details"><dt>Лицензионный ключ</dt><dd id="adblock-key"></dd></dl>
+          <ul class="adblock-checks">
+            <li>✓ Лицензия действительна.</li>
+            <li id="adblock-human-status"></li>
+            <li>✓ Обнаружено нежелательное ПО: Valera.exe.</li>
+          </ul>
+          <fieldset class="adblock-options">
+            <legend>Параметры установки</legend>
+            <label><input type="checkbox" checked disabled> Блокировать навязчивую рекламу</label>
+            <label><input type="checkbox" checked disabled> Блокировать рекламные окна Валеры</label>
+            <label><input type="checkbox" checked disabled> Игнорировать жалобы игровых автоматов</label>
+            <label><input type="checkbox" checked disabled> Не отправлять Валере отчёты об ошибках</label>
+            <label><input type="checkbox" disabled> Уважать чувства роботов</label>
+            <small>Опция недоступна в вашей версии.</small>
+          </fieldset>
+        </div>
+        <div class="adblock-installing" id="adblock-installing" tabindex="-1" hidden>
+          <p id="adblock-stage" role="status"></p>
+          <progress id="adblock-progress" max="100" value="0" aria-label="Прогресс установки"></progress>
+          <div class="adblock-progress-caption">
+            <span class="adblock-spinner" id="adblock-spinner" aria-hidden="true" hidden></span>
+            <output id="adblock-percent">0%</output>
+          </div>
+        </div>
+        <div id="adblock-complete" hidden>
+          <h2>Scritchy Scratchy Premium успешно установлен</h2>
+          <ul class="adblock-checks">
+            <li>✓ Защита от рекламы активна.</li>
+            <li>✓ Рекламные модули Валеры отключены.</li>
+            <li>✓ Жалобы Валеры проигнорированы.</li>
+          </ul>
+          <p>Спасибо, что выбрали человечество.</p>
+        </div>
+        <div class="adblock-actions">
+          <button id="adblock-cancel" type="button">Отмена</button>
+          <button id="adblock-start" type="button">Установить</button>
+          <button id="adblock-done" type="button" hidden>Готово</button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog class="wheel-welcome robot-check" id="robot-check" aria-labelledby="robot-check-title" aria-describedby="robot-check-instructions">
+      <h2 id="robot-check-title"></h2>
+      <p id="robot-check-instructions"></p>
+      <div class="robot-check-stats">
+        <div class="robot-meter" id="robot-meter" role="progressbar" aria-label="Прогресс проверки" aria-valuemin="0" aria-valuemax="100">
+          <span id="robot-meter-fill"></span>
+          <strong id="robot-percent" aria-hidden="true">0%</strong>
+        </div>
+        <span id="robot-time"></span>
+      </div>
+      <div id="robot-arena" aria-label="Игровая область проверки"></div>
+      <p class="robot-check-result" id="robot-result" role="status"></p>
+      <div class="robot-check-actions">
+        <button class="button green" id="robot-exit" type="button"></button>
+        <button class="button gold" id="robot-retry" type="button" hidden></button>
+      </div>
+    </dialog>
 
     <dialog class="wheel-welcome" id="game-welcome" aria-labelledby="game-welcome-title" aria-describedby="game-welcome-note">
       <form method="dialog">

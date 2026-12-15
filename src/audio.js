@@ -1,7 +1,8 @@
 import { CONFIG } from "../game.config.js";
 import { $ } from "./dom.js";
 import { state } from "./state.js";
-import { prepareGameSound, unlockGameSounds, gameSoundPlaying, playBufferedGameSound, stopGameSound } from "./game-sounds.js";
+import { prepareGameSound, unlockGameSounds, gameSoundPlaying, playBufferedGameSound, stopGameSound, connectMusicGain } from "./game-sounds.js";
+import { createMusicPlayer } from "./music.js";
 
 const soundStorageKey = `${CONFIG.storage.STORAGE_KEY}:sound`;
 let musicEnabled = true;
@@ -15,13 +16,8 @@ try {
   // Sound can still be switched off for the current session.
 }
 
-const music = new Audio("assets/audio/music/valerasonggmpro.mp3");
-music.loop = true;
-music.onerror = () => {
-  music.onerror = null;
-  music.src = "assets/audio/music/club-stride-dynamic.wav";
-  if (audioStarted && musicEnabled) playAudio(music);
-};
+const musicTrack = new Audio();
+const music = createMusicPlayer(musicTrack);
 const wheelSound = new Audio("assets/audio/effects/wheel-spin.wav");
 wheelSound.volume = 1;
 const slotSound = new Audio("assets/audio/effects/slot-spin.wav");
@@ -30,10 +26,10 @@ const scratchSound = new Audio("assets/audio/effects/scratch-foil.wav");
 scratchSound.volume = CONFIG.audio.SCRATCH_VOLUME;
 const giftSound = new Audio("assets/audio/effects/gift-open.wav");
 giftSound.volume = CONFIG.audio.GIFT_VOLUME;
-const extraEffects = Object.fromEntries(["jackpot", "coin", "hit", "valera-break", "achievement", "message"].map(name => {
+const extraEffects = Object.fromEntries(["jackpot", "coin", "hit", "valera-break", "achievement", "message", "valera-ad", "robot-bomb"].map(name => {
   const track = new Audio("assets/audio/effects/effect-" + name + ".wav");
   track.preload = "auto";
-  track.volume = CONFIG.audio.VICTORY_VOLUME;
+  track.volume = name === "valera-ad" ? CONFIG.valeraAds.SOUND_VOLUME : CONFIG.audio.VICTORY_VOLUME;
   return [name, track];
 }));
 const effectTracks = [wheelSound, slotSound, scratchSound, giftSound, ...Object.values(extraEffects)];
@@ -44,10 +40,16 @@ prepareGameSound(giftSound);
 prepareGameSound(extraEffects.coin);
 prepareGameSound(extraEffects.jackpot);
 prepareGameSound(extraEffects["valera-break"]);
+prepareGameSound(extraEffects["valera-ad"]);
+prepareGameSound(extraEffects["robot-bomb"]);
 
 export function playEffect(name) {
   if (!effectsEnabled) return;
   playGameTrack(extraEffects[name]);
+}
+
+export function stopEffect(name) {
+  stopGameSound(extraEffects[name]);
 }
 
 export function playScratchSound() {
@@ -95,11 +97,26 @@ function playSlotSound() {
   playGameTrack(slotSound, Math.max(0, duration - remaining) * rate / 1000, rate);
 }
 
+export function syncMusicZone() {
+  let zone = "loading";
+  if ($("startup-loader").hidden) {
+    const inClub = state.currentScreen === "cabinet" && state.agreement.accepted;
+    if (!inClub) zone = "intro";
+    else if ($("robot-check").open && state.activeTab === "scratch") zone = "robot";
+    else {
+      zone = state.gamesUnlocked ? state.activeTab : "chat";
+      if (zone === "chat" && state.storyComplete) zone = "finale";
+    }
+  }
+  music.select(zone);
+}
+
 function startAudio() {
   if (document.hidden) return;
   audioStarted = true;
   unlockGameSounds();
-  if (musicEnabled && music.paused) playAudio(music);
+  syncMusicZone();
+  if (musicEnabled) music.resume(connectMusicGain(musicTrack));
   playWheelSound();
   playSlotSound();
 }

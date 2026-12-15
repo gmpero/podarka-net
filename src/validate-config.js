@@ -15,11 +15,15 @@ export function validateConfig(config) {
     wheel: "SPIN_DURATION_MS WIN_CHANCE_MIN WIN_CHANCE_MID WIN_CHANCE_ALL BONUS_CHANCE_MIN BONUS_COINS WHEEL_TURNS WHEEL_SECTORS NEAR_MISS_ANGLE NEAR_MISS_OFFSET",
     slot: "SLOT_WIN_CHANCE_MIN WIN_CHANCE_MID WIN_CHANCE_ALL SPIN_MS NEAR_MISS_MS PREVIEW_MS REVEAL_MS REPLACEMENT_MS FAST_REEL_MS REEL_MS DAMAGE_HITS PRIZE_SPINS HINT_SPINS MILESTONES SHAKE_MS",
     boxes: "BOX_COST AFTER_HAMMER FALSE_BEFORE FALSE_AFTER",
-    scratch: "SCRATCH_COST SCRATCH_WIN_CHANCE CELLS MATCHES ERASE_FRACTION FEEDBACK_MS FLAKE_MS FALSE_BEFORE FALSE_AFTER SECOND_SYMBOL_CHANCE",
+    valeraAds: "WARNING_HIT ACTIVATE_HIT MAX_WINDOWS WINDOWS_PER_CLOSE CHAT_HINT_CLOSES SOUND_INTERVAL_MS SOUND_VOLUME",
+    adblock: "KEY INSTALL_MS UPDATE_MS STAGE_ENDS PAUSES",
+    scratch: "SCRATCH_COST SCRATCH_WIN_CHANCE CELLS MATCHES ERASE_FRACTION FEEDBACK_MS FLAKE_MS FALSE_BEFORE FALSE_AFTER SECOND_SYMBOL_CHANCE LICENSE_ATTEMPTS CHECK_ATTEMPTS EVENT_PRIORITY",
+    robotCheck: "DURATION_MS TARGET_MS FAST_TARGET_MS SPAWN_DELAY_MS TARGET_PX FIRST_CHECK_HITS MISS_POINTS HINT_FAILURES EXTRA_TIME_FRACTION EXTRA_TIME_STEP_FRACTION EXTRA_TIME_MAX_FRACTION SECOND_PHASE_HITS SECOND_CHECK_HIT_POINTS AUTO_POINTS_PER_SECOND AUTO_HIT_PENALTY AUTO_TICK_MS AUTO_ADAPT_FRACTION AUTO_ADAPT_STEP_FRACTION AUTO_ADAPT_MAX_FRACTION",
     chat: "CHAT_TYPING_DELAY_MS NEXT_PHRASE_MS CARD_HINT_ACTIVE_MS SERIES_LINE_MS POST_STORY_HINT_MS ACTIVE_TICK_MS",
     achievements: "SUPPORT_GRANTS GAME_ATTEMPTS TOAST_MS",
     loader: "PHRASE_MS WORKER_WAIT_MS PREVIEW_MS FIRST_VISIT_MS SLOW_MS PARALLEL_IMAGES SEEN_KEY",
     audio: "SLOT_VOLUME SCRATCH_VOLUME GIFT_VOLUME VICTORY_VOLUME WHEEL_RECORDING_SECONDS SLOT_RECORDING_SECONDS",
+    music: "FADE_MS FALLBACK ZONES",
     visuals: "STARTUP_SPIN_MS WHEEL_BOUNCE_MS STAKE_TRANSITION_MS SLOT_ROLLING_MS BOX_OPEN_MS BOX_GLOW_MS BOX_GLOW_DELAY_MS BOX_PRIZE_MS BOX_PRIZE_DELAY_MS",
     cache: "PREFIX VERSION"
   };
@@ -73,13 +77,50 @@ export function validateConfig(config) {
   requireValue(integer(boxes.BOX_COST), "boxes.BOX_COST");
   requireValue(integer(scratch.SCRATCH_COST) && integer(scratch.MATCHES, 2) && integer(scratch.CELLS, scratch.MATCHES) &&
     scratch.CELLS <= 7 * (scratch.MATCHES - 1), "scratch.cost/cells/matches");
+  requireValue(range(scratch.LICENSE_ATTEMPTS) && Array.isArray(scratch.CHECK_ATTEMPTS) && scratch.CHECK_ATTEMPTS.length > 0 &&
+    scratch.CHECK_ATTEMPTS.every((attempts, index, checks) => range(attempts) &&
+      (!index || attempts[0] > checks[index - 1][1])), "scratch.special attempt ranges");
+  requireValue(Array.isArray(scratch.EVENT_PRIORITY) && scratch.EVENT_PRIORITY.length === 3 &&
+    ["jackpot", "check", "license"].every(event => scratch.EVENT_PRIORITY.includes(event)), "scratch.EVENT_PRIORITY");
+  const check = config.robotCheck;
+  requireValue(check.DURATION_MS > 0 && check.FAST_TARGET_MS > 0 && check.FAST_TARGET_MS <= check.TARGET_MS && check.SPAWN_DELAY_MS > 0 &&
+    integer(check.TARGET_PX, 44) && integer(check.FIRST_CHECK_HITS) &&
+    integer(check.MISS_POINTS) && check.MISS_POINTS <= 100 && integer(check.HINT_FAILURES) &&
+    check.EXTRA_TIME_FRACTION <= check.EXTRA_TIME_MAX_FRACTION, "robotCheck");
+  requireValue(integer(check.SECOND_PHASE_HITS) && integer(check.SECOND_CHECK_HIT_POINTS) &&
+    check.SECOND_PHASE_HITS * check.SECOND_CHECK_HIT_POINTS < 100 &&
+    Number.isFinite(check.AUTO_POINTS_PER_SECOND) && check.AUTO_POINTS_PER_SECOND > 0 &&
+    integer(check.AUTO_HIT_PENALTY) && check.AUTO_HIT_PENALTY <= 100 && check.AUTO_TICK_MS > 0 &&
+    check.AUTO_ADAPT_FRACTION <= check.AUTO_ADAPT_MAX_FRACTION, "robotCheck.second phase");
+  requireValue(integer(check.THIRD_DURATION_MS) && integer(check.THIRD_TARGET_MS) &&
+    integer(check.THIRD_HIT_POINTS) && check.THIRD_HIT_POINTS <= 100 &&
+    integer(check.BOMB_HIT_PENALTY) && check.BOMB_HIT_PENALTY <= 100 && integer(check.BOMB_BLAST_MS) &&
+    unit(check.BOMB_CHANCE) && unit(check.BOMB_CHANCE_STEP) && unit(check.MIN_BOMB_CHANCE) &&
+    check.MIN_BOMB_CHANCE <= check.BOMB_CHANCE && integer(check.MAX_CONSECUTIVE_BOMBS) &&
+    integer(check.THIRD_OBJECT_GROUP_SIZE, 2) && integer(check.THIRD_MISTAKE_LIMIT), "robotCheck.third check");
   requireValue(integer(storage.FORMAT_VERSION) && integer(progression.REAL_JACKPOT_MULTIPLIER), "storage / jackpot");
   requireValue([boxes.AFTER_HAMMER, boxes.FALSE_BEFORE, boxes.FALSE_AFTER].every(pair => range(pair)), "boxes.ranges");
   requireValue(Array.isArray(slot.DAMAGE_HITS) && slot.DAMAGE_HITS.length === 3 && slot.DAMAGE_HITS.every((value, i, hits) => integer(value) && (!i || value > hits[i - 1])), "slot.DAMAGE_HITS");
+  const ads = config.valeraAds;
+  const adblock = config.adblock;
+  requireValue(typeof adblock.KEY === "string" && adblock.KEY.trim() && integer(adblock.INSTALL_MS) &&
+    integer(adblock.UPDATE_MS) && adblock.UPDATE_MS <= adblock.INSTALL_MS &&
+    Array.isArray(adblock.STAGE_ENDS) && adblock.STAGE_ENDS.length === 6 && adblock.STAGE_ENDS.at(-1) === 100 &&
+    adblock.STAGE_ENDS.every((end, index, stages) => integer(end) && (!index || end > stages[index - 1])), "adblock");
+  requireValue(Array.isArray(adblock.PAUSES) && adblock.PAUSES.every((pause, index, pauses) =>
+    Array.isArray(pause) && pause.length === 2 && integer(pause[0]) && pause[0] < 100 && integer(pause[1]) &&
+    (!index || pause[0] > pauses[index - 1][0])), "adblock.PAUSES");
+  requireValue(integer(ads.WARNING_HIT) && ads.ACTIVATE_HIT === ads.WARNING_HIT + 1 &&
+    ads.ACTIVATE_HIT < slot.DAMAGE_HITS[2] && integer(ads.MAX_WINDOWS) &&
+    integer(ads.WINDOWS_PER_CLOSE) && integer(ads.CHAT_HINT_CLOSES) && ads.SOUND_INTERVAL_MS > 0, "valeraAds");
   requireValue(integer(slot.HINT_SPINS) && Array.isArray(slot.MILESTONES) && slot.MILESTONES.every((value, i, steps) => integer(value) && (!i || value > steps[i - 1])), "slot.hints");
   requireValue(integer(scratch.FALSE_BEFORE) && integer(scratch.FALSE_AFTER), "scratch.false jackpot");
   requireValue(["SUPPORT_GRANTS", "GAME_ATTEMPTS"].every(key => integer(config.achievements[key])) && config.chat.ACTIVE_TICK_MS > 0, "achievements / timings");
   requireValue(integer(loader.PARALLEL_IMAGES) && loader.PHRASE_MS > 0, "loader");
   requireValue(Number.isFinite(audio.WHEEL_RECORDING_SECONDS) && audio.WHEEL_RECORDING_SECONDS > 0, "audio.WHEEL_RECORDING_SECONDS");
   requireValue(Number.isFinite(audio.SLOT_RECORDING_SECONDS) && audio.SLOT_RECORDING_SECONDS > 0, "audio.SLOT_RECORDING_SECONDS");
+  const musicTrack = track => typeof track?.file === "string" &&
+    /^assets\/audio\/music\/[a-z\d-]+\.(wav|mp3)$/.test(track.file) && unit(track.volume);
+  requireValue(musicTrack(config.music.FALLBACK) && musicTrack(config.music.ZONES.games) &&
+    Object.values(config.music.ZONES).every(track => track == null || musicTrack(track)), "music tracks");
 }

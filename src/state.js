@@ -4,6 +4,7 @@ import { CHAT_SERIES } from "./content/chat.js";
 import { pick, randomInt } from "./random.js";
 import { startPosition } from "./wheel-geometry.js";
 import { readProgress, storeProgress } from "./storage.js";
+import { startScratchEvents } from "./scratch-events.js";
 
 function newChallengeProgress() {
   return {
@@ -24,7 +25,7 @@ function newChallengeProgress() {
     prizeAttempts: Object.fromEntries(Object.entries(CONFIG.progression.PRIZE_ATTEMPTS).map(([id, range]) => [id, randomInt(range)])),
     slot: { attempts: 0, stake: "min", round: null },
     boxes: { attempts: 0, round: null },
-    scratch: { attempts: 0, round: null },
+    scratch: { attempts: 0, round: null, digitPlanInitialized: true },
     support: { game: "wheel", pending: null, messages: [], requestedAtZero: false }
   };
 }
@@ -48,8 +49,18 @@ function load() {
   try {
     const saved = readProgress();
     if (saved?.formatVersion === CONFIG.storage.FORMAT_VERSION && CONFIG.captcha.CAPTCHA_SEEDS.includes(saved.seed)) {
+      if (!saved.scratch.digitPlanInitialized) {
+        if (!("scratch" in saved.digits)) saved.prizeAttempts.scratch = randomInt(CONFIG.progression.PRIZE_ATTEMPTS.scratch);
+        saved.scratch.digitPlanInitialized = true;
+      }
+      if (saved.slot.adDefense) startScratchEvents(saved);
       saved.welcomeHintUsed ??= [saved.support.pending, ...saved.support.messages].some(message => message?.userText === WELCOME_HINT);
       saved.incoming?.forEach((entry, index, entries) => {
+        const [cardHintAuthor, [cardHint]] = CHAT_SERIES.recoveryCard;
+        if (entry.type === "guest" && entry.name === cardHintAuthor &&
+            entry.text === "Они их прямо на страницах прячут. Присматривайся к краям экрана и всяким странным деталям") {
+          entry.text = cardHint;
+        }
         if (entry.type !== "system") return;
         const series = Object.values(CHAT_SERIES).find(([name]) =>
           entry.text === name + " забанен" || entry.text.startsWith(name + " заблокирован "));

@@ -9,7 +9,10 @@ import { $, button } from "../dom.js";
 import { pick } from "../random.js";
 import { refreshChallenge } from "../navigation-hooks.js";
 import { state, save } from "../state.js";
-import { isPrizeAttempt, postPrizeWin, realJackpot, isVictoryActive } from "../rules.js";
+import { postPrizeWin, realJackpot, isVictoryActive } from "../rules.js";
+import { plannedScratchEvent } from "../scratch-events.js";
+import { ROBOT_CHECK } from "../content/robot-check.js";
+import { openRobotCheck, robotCheckAvailable } from "../robot-check.js";
 import { canPlay, debit } from "../economy.js";
 import { challengeResultLine } from "../progression.js";
 import { playScratchSound } from "../audio.js";
@@ -18,7 +21,8 @@ import { symbolIcon, symbolName, renderFixedCost } from "../game-ui.js";
 const SCRATCH_SYMBOLS = ["win", "bonus", "lose", "red-bauble", "green-bauble", ...Object.keys(SCRATCH_ART_NAMES)];
 
 function buyScratch() {
-  if ((state.scratch.round && !state.scratch.round.result) || !debit(CONFIG.scratch.SCRATCH_COST)) return;
+  const { round, special } = state.scratch;
+  if (special?.pendingCheck || (round && !round.result) || !debit(CONFIG.scratch.SCRATCH_COST)) return;
   const attempt = ++state.scratch.attempts;
   const outcome = scratchOutcome(attempt);
   const interval = state.storyComplete ? CONFIG.scratch.FALSE_AFTER : CONFIG.scratch.FALSE_BEFORE;
@@ -26,12 +30,14 @@ function buyScratch() {
   const teases = fake ? Math.min(CONFIG.scratch.MATCHES - 1, Math.random() < CONFIG.scratch.SECOND_SYMBOL_CHANCE ? 2 : 1) : 0;
   const symbols = scratchSymbols(attempt, Math.random, outcome, teases);
   state.scratch.round = { outcome, amount: CONFIG.scratch.SCRATCH_COST, symbols, revealed: [], result: "" };
+  if (special) state.scratch.round.countsForSpecial = true;
   save();
   refreshChallenge("scratch");
 }
 
 function scratchOutcome(attempt, random = Math.random) {
-  if (isPrizeAttempt(state, "scratch", attempt)) return "jackpot";
+  const event = plannedScratchEvent(state, attempt);
+  if (event) return event;
   if (realJackpot(state, random)) return "real";
   const win = "scratch" in state.digits ? postPrizeWin(random) : random() < CONFIG.scratch.SCRATCH_WIN_CHANCE;
   return win ? "win" : "lose";
@@ -42,7 +48,7 @@ function scratchSymbols(attempt, random = Math.random, outcome = scratchOutcome(
   const symbols = Array.from({ length: CONFIG.scratch.CELLS }, () => pool.splice(Math.floor(random() * pool.length), 1)[0]);
   const matches = outcome === "lose" ? teases : CONFIG.scratch.MATCHES;
   if (!matches) return symbols;
-  const match = outcome === "win" ? pick(SCRATCH_SYMBOLS, random) : "jackpot";
+  const match = SCRATCH_TEXT.SPECIAL_NAMES[outcome] ? outcome : outcome === "win" ? pick(SCRATCH_SYMBOLS, random) : "jackpot";
   symbols.fill(match, 0, matches);
   for (let index = symbols.length - 1; index > 0; index--) {
     const other = Math.floor(random() * (index + 1));
@@ -57,10 +63,20 @@ function revealScratch(index, cell) {
   if (!round || round.result || !Number.isInteger(index) || !round.symbols[index] || round.revealed.includes(index)) return;
   round.revealed.push(index);
   cell.querySelector("canvas")?.remove();
-  cell.setAttribute("aria-label", symbolName(round.symbols[index]));
+  cell.setAttribute("aria-label", scratchSymbolName(round.symbols[index]));
   if (round.revealed.length === round.symbols.length) {
-    const payout = settleResult("scratch", round.outcome, round.amount);
-    round.result = challengeResultLine("scratch", round.outcome, state.scratch.attempts, payout);
+    const special = state.scratch.special;
+    if (round.countsForSpecial) special.completed++;
+    if (round.outcome === "check") {
+      special.pendingCheck = special.checksPassed + 1;
+      round.result = SCRATCH_TEXT.CHECK(special.pendingCheck);
+    } else if (round.outcome === "license") {
+      special.licensed = true;
+      round.result = SCRATCH_TEXT.LICENSE;
+    } else {
+      const payout = settleResult("scratch", round.outcome, round.amount);
+      round.result = challengeResultLine("scratch", round.outcome, state.scratch.attempts, payout);
+    }
     recordEvent("attempt", "scratch");
     offerRecoveryCard("scratch");
     save();
@@ -70,13 +86,36 @@ function revealScratch(index, cell) {
   save();
 }
 
+function scratchSymbolName(symbol) {
+  return SCRATCH_TEXT.SPECIAL_NAMES[symbol] ?? symbolName(symbol);
+}
+
+function scratchSymbol(symbol) {
+  if (!SCRATCH_TEXT.SPECIAL_NAMES[symbol]) {
+    const icon = symbolIcon(symbol);
+    icon.alt = "";
+    return icon;
+  }
+  const icon = document.createElement("span");
+  icon.className = "scratch-special-symbol scratch-symbol-" + symbol;
+  icon.setAttribute("aria-hidden", "true");
+  if (symbol === "license") icon.textContent = "★";
+  return icon;
+}
+
 function renderScratch(play, round) {
   setScratching(false);
   const stage = document.createElement("div");
   stage.className = "scratch-stage";
-  const buy = button(round?.result ? SCRATCH_TEXT.NEXT : SCRATCH_TEXT.BUY, "button gold", buyScratch);
+  const pendingCheck = state.scratch.special?.pendingCheck;
+  const availableCheck = robotCheckAvailable();
+  const buy = availableCheck
+    ? button(ROBOT_CHECK.START, "button gold", openRobotCheck)
+    : button(round?.result ? SCRATCH_TEXT.NEXT : SCRATCH_TEXT.BUY, "button gold", buyScratch);
   buy.id = "buy-scratch";
-  buy.disabled = Boolean(round && !round.result) || !canPlay(CONFIG.scratch.SCRATCH_COST);
+  buy.disabled = !availableCheck && (Boolean(pendingCheck || (round && !round.result)) || !canPlay(CONFIG.scratch.SCRATCH_COST));
+  if (availableCheck) $("challenge-result").textContent = ROBOT_CHECK.PROMPT;
+  else if (pendingCheck) $("challenge-result").textContent = SCRATCH_TEXT.CHECK(pendingCheck);
   const grid = document.createElement("div");
   grid.className = "scratch-grid";
   grid.setAttribute("role", "group");
@@ -89,18 +128,16 @@ function renderScratch(play, round) {
     });
     cell.dataset.index = index;
     cell.disabled = !round;
-    cell.setAttribute("aria-label", revealed ? symbolName(symbol) : SCRATCH_TEXT.CELL(index + 1));
-    if (symbol) {
-      const icon = symbolIcon(symbol);
-      icon.alt = "";
-      cell.append(icon);
-    }
+    cell.setAttribute("aria-label", revealed ? scratchSymbolName(symbol) : SCRATCH_TEXT.CELL(index + 1));
+    if (symbol) cell.append(scratchSymbol(symbol));
     if (!revealed) cell.append(scratchFoil());
     grid.append(cell);
   }
   bindScratchGesture(grid);
   stage.append(grid);
-  play.replaceChildren(stage, $("challenge-result"), renderFixedCost(CONFIG.scratch.SCRATCH_COST), buy);
+  const cost = renderFixedCost(CONFIG.scratch.SCRATCH_COST);
+  if (availableCheck) cost.hidden = true;
+  play.replaceChildren(stage, $("challenge-result"), cost, buy);
 }
 
 function scratchFoil() {

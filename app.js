@@ -14,6 +14,8 @@ import { connectNavigation } from "./src/navigation-hooks.js";
 import { initWheel, cancelWheel, setWheelPosition, resumeSpin, finishSpin } from "./src/games/wheel.js";
 import { cancelChallengeAnimation, resumeChallengeAnimation, leaveSlot } from "./src/games/slot.js";
 import { resumeBoxOpening } from "./src/games/boxes.js";
+import { closeRobotCheck, initRobotCheck } from "./src/robot-check.js";
+import { closeAdblockDialogs, initAdblock } from "./src/adblock.js";
 
 connectNavigation({ renderScreen, selectTab, refreshChallenge: renderChallenge });
 
@@ -29,6 +31,8 @@ function reset() {
   cancelWheel();
   cancelReply();
   cancelChallengeAnimation();
+  closeRobotCheck();
+  closeAdblockDialogs();
   stopVictoryDisplay();
   resetAchievementUI();
   clearGameActivity();
@@ -64,6 +68,8 @@ initAudio();
 initChat();
 initWheel();
 initCards();
+initRobotCheck();
+initAdblock();
 resumeChallengeAnimation();
 resumeBoxOpening();
 setWheelPosition(state.position);

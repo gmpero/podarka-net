@@ -1,5 +1,6 @@
 // Буферы запускаются из уже разблокированного аудиоконтекста, включая отложенный джекпот.
 let context;
+let musicGain;
 const sounds = new Map();
 
 export function prepareGameSound(track) {
@@ -34,6 +35,21 @@ export function unlockGameSounds() {
 
 export function gameSoundPlaying(track) {
   return Boolean(sounds.get(track)?.source) || !track.paused;
+}
+
+export function connectMusicGain(track) {
+  if (musicGain) return musicGain.gain;
+  if (!context?.createMediaElementSource) return undefined;
+  try {
+    const gain = context.createGain();
+    const source = context.createMediaElementSource(track);
+    source.connect(gain);
+    gain.connect(context.destination);
+    musicGain = gain;
+    return gain.gain;
+  } catch {
+    return undefined;
+  }
 }
 
 export function playBufferedGameSound(track, offset, rate) {

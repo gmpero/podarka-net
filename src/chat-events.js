@@ -1,10 +1,14 @@
 import { gameEffectRunning } from "./game-activity.js";
 import { CONFIG } from "../game.config.js";
 import { CHAT_SERIES } from "./content/chat.js";
+import { SCRITCHY_AD } from "./content/valera-ads.js";
+import { ROBOT_CHECK } from "./content/robot-check.js";
 import { $ } from "./dom.js";
 import { state, save } from "./state.js";
 import { playEffect } from "./audio.js";
 import { isVictoryActive } from "./rules.js";
+import { personalization } from "./personalization.js";
+import { FEMALE_GUEST_LINES } from "./content/chat.js";
 
 let previousTick;
 let lastState;
@@ -40,7 +44,8 @@ function canSend(id, recoveryCard) {
 
 function seriesLines(id) {
   const [name, lines, reply] = CHAT_SERIES[id];
-  const messages = lines.map(line => ["guest", line, name]);
+  const messages = lines.map((line, index) => ["guest",
+    (personalization.gender === "female" && FEMALE_GUEST_LINES[id]?.[index]) || line, name]);
   if (id !== "finale") messages.unshift(["system", "К чату подключился " + name]);
   return [...messages, ["system", name + " забанен"], ["bot", reply, "admin"]];
 }
@@ -53,10 +58,9 @@ function flushChatSounds() {
   if (state.activeTab !== "chat") playEffect("message");
 }
 
-function addIncoming(renderChat, id, type, text, name) {
+function addIncoming(id, type, text, name) {
   state.incoming.push({ type, text, name, chatStep: state.chatStep, order: state.support.messages.length });
-  if (state.activeTab === "chat") renderChat();
-  else if (type !== "system") {
+  if (state.activeTab !== "chat" && type !== "system") {
     state.unread++;
     if (!announced.has(id)) {
       announced.add(id);
@@ -66,14 +70,35 @@ function addIncoming(renderChat, id, type, text, name) {
   }
 }
 
-export function tickChatEvents(renderChat, elapsed) {
-  if (!state.agreement.accepted || !$("startup-loader").hidden || document.hidden) return;
+function syncNotificationState() {
   if (lastState !== state) {
     sounds.clear();
     announced.clear();
     for (const [id, hint] of Object.entries(state.hints)) if (hint.index > (id === "finale" ? 0 : 1)) announced.add(id);
     lastState = state;
   }
+}
+
+export function recordValeraAdClose() {
+  const defense = state.slot.adDefense;
+  if (!defense?.active || state.activeTab !== "slot") return;
+  defense.closedWindows = (defense.closedWindows ?? 0) + 1;
+  if (defense.closedWindows >= CONFIG.valeraAds.CHAT_HINT_CLOSES &&
+      !state.incoming.some(entry => entry.type === SCRITCHY_AD.type)) {
+    syncNotificationState();
+    addIncoming(SCRITCHY_AD.type, SCRITCHY_AD.type, SCRITCHY_AD.text);
+  }
+  save();
+}
+
+export function announceRobotCheckHint(number) {
+  syncNotificationState();
+  addIncoming("robot-check-" + number, "guest", ROBOT_CHECK.HINTS[number], CHAT_SERIES.slot[0]);
+}
+
+export function tickChatEvents(renderChat, elapsed) {
+  if (!state.agreement.accepted || !$("startup-loader").hidden || document.hidden) return;
+  syncNotificationState();
   const firstRecovery = state.recoveryCards[0];
   const recoveryCard = state.gamesUnlocked && state.cardActivated && !state.hints.recoveryCard?.done &&
     firstRecovery && !firstRecovery.redeemed && !firstRecovery.found && !firstRecovery.pinSeen && firstRecovery;
@@ -91,7 +116,8 @@ export function tickChatEvents(renderChat, elapsed) {
       const [type, text, name] = lines[hint.index++];
       hint.nextAt = now + CONFIG.chat.SERIES_LINE_MS;
       hint.done = hint.index === lines.length;
-      addIncoming(renderChat, active, type, text, name);
+      addIncoming(active, type, text, name);
+      if (state.activeTab === "chat") renderChat();
     }
   }
   flushChatSounds();

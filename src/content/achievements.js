@@ -5,6 +5,8 @@ export const ACHIEVEMENTS = {
   support: ["assets/images/chat/avatar-bot.png", "На полном гособеспечении", "Чат поддержки", c => c.achievements.SUPPORT_GRANTS + " обращений за финансовой помощью. Вы официально включены в бюджет организации."],
   games: ["assets/images/games/wheel-base.png", "Знаток портала", "Испытания", c => c.achievements.GAME_ATTEMPTS + " попыток в каждом испытании. Теперь вы знаете этот портал лучше его разработчиков."],
   hammer: ["assets/images/games/item-hammer.png", "Убедительный аргумент", "Игровой автомат", () => "Проведены успешные переговоры с оборудованием. Гарантия аннулирована."],
-  slot: ["assets/images/games/slot-cabinet.png", "Принципиальный клиент", "Игровой автомат", c => c.slot.PRIZE_SPINS + " прокрутов Валеры. Иногда принципиальность обходится дороже подарка."]
+  slot: ["assets/images/games/slot-cabinet.png", "Принципиальный клиент", "Игровой автомат", c => c.slot.PRIZE_SPINS + " прокрутов Валеры. Иногда принципиальность обходится дороже подарка."],
+  adblock: ["assets/images/ui/achievement-adblock.png", "Блокиратор рекламы", "Scritchy Scratchy", () => "Лишить Валеру рекламных доходов."],
+  human: ["assets/images/ui/achievement-human.png", "Подозрительно человечен", "Проверки на робота", () => "Трижды доказать системе, что вы человек. Система всё ещё сомневается."]
 };
 export const ACHIEVEMENT_TEXT = { TITLE: "Личное дело клиента", DEPARTMENT: "Отдел учёта сомнительных заслуг", FOOTNOTE: "Документ не имеет юридической силы. Как и большинство наших обещаний", TOAST: "Получено достижение!", LOCKED: "Закрытое достижение" };

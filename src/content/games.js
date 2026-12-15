@@ -280,6 +280,9 @@ export const SCRATCH_TEXT = {
   BUY: "Купить карту",
   GRID: "Окошки скретч-карты",
   CELL: (number) => `Стереть ячейку ${number}`,
+  SPECIAL_NAMES: { check: "Мишень", license: "Лицензия блокировщика" },
+  CHECK: number => `Активирована проверка на робота №${number}.`,
+  LICENSE: "Получена лицензия Scritchy Scratchy Premium.",
 };
 
 export const NAVIGATION_TEXT = {

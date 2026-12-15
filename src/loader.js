@@ -31,7 +31,8 @@ const imageFiles = [
   "games/icon-bonus.png", "games/icon-jackpot.png", "games/icon-lose.png", "games/icon-win.png",
   "games/gift-box-body.png", "games/gift-box-lid.png", "games/box-broken-bauble.png", "games/box-mandarin.png", "games/box-receipt.png",
   "games/slot-banana.png", "games/slot-bomb.png", "games/slot-carrot.png", "games/slot-green-bauble.png", "games/slot-red-bauble.png",
-  "games/scratch-bell.png", "games/scratch-candy.png", "ui/achievement-question.png", "ui/achievement-card.png"
+  "games/scratch-bell.png", "games/scratch-candy.png", "ui/achievement-question.png", "ui/achievement-card.png",
+  "ui/achievement-adblock.png", "ui/achievement-human.png"
 ];
 async function connectImageCache() {
   if (!("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)) return;

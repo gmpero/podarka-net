@@ -1,10 +1,11 @@
 import { recordEvent } from "./achievements.js";
 import { initChatEvents, markChatRead } from "./chat-events.js";
 import { CHAT_TEXT, SUPPORT_STAFF, SUPPORT_GRANTS } from "./content/chat.js";
+import { SCRITCHY_AD } from "./content/valera-ads.js";
 import { CONFIG } from "../game.config.js";
 import { CONTENT, WELCOME_HINT, RECOVERY_HINT } from "./content.js";
 import { $, button } from "./dom.js";
-import { renderScreen } from "./navigation-hooks.js";
+import { renderScreen, selectTab } from "./navigation-hooks.js";
 import { state, save } from "./state.js";
 import { minimumCost, credit } from "./economy.js";
 import { chatScript, advanceStory } from "./story.js";
@@ -33,7 +34,37 @@ function renderSupportShortcut() {
   $("challenge-help").hidden = hidden;
 }
 
+function scritchyAd() {
+  const row = document.createElement("article");
+  row.className = "message scritchy-ad";
+  const banner = document.createElement("div");
+  banner.className = "scritchy-ad-banner";
+  const headline = document.createElement("strong");
+  headline.textContent = SCRITCHY_AD.banner;
+  const ticket = document.createElement("span");
+  ticket.className = "scritchy-ad-ticket";
+  ticket.setAttribute("aria-hidden", "true");
+  for (const asset of ["scratch-bell.png", "scratch-candy.png", "scratch-bell.png"]) {
+    const icon = new Image();
+    icon.src = "assets/images/games/" + asset;
+    icon.alt = "";
+    ticket.append(icon);
+  }
+  banner.append(headline, ticket);
+  const label = document.createElement("span");
+  label.className = "scritchy-ad-label";
+  label.textContent = SCRITCHY_AD.label;
+  const heading = document.createElement("strong");
+  heading.textContent = SCRITCHY_AD.title;
+  const body = document.createElement("p");
+  body.textContent = SCRITCHY_AD.text;
+  const action = button(SCRITCHY_AD.action, "scritchy-ad-action", () => selectTab("scratch"));
+  row.append(banner, label, heading, body, action);
+  return row;
+}
+
 function message(type, text, typing = false, speaker) {
+  if (type === SCRITCHY_AD.type) return scritchyAd();
   const row = document.createElement("div");
   const [name, asset] = type === "bot" ? SUPPORT_STAFF[speaker ?? "desk"] : type === "guest" ? [speaker, "avatar-guest.png"] : [type === "system" ? "Система" : CHAT_TEXT.SPEAKER_USER];
   row.className = `message ${type}${typing ? " typing" : ""}`;

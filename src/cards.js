@@ -10,6 +10,17 @@ import { credit, minimumCost } from "./economy.js";
 
 let openRecoveryCard = null;
 
+function recoveryTabs() {
+  return ["chat", "games", ...GAME_IDS].filter(tab => tab !== "slot" || !state.slot.adDefense?.active);
+}
+
+function relocateSlotRecoveryCards() {
+  const destinations = recoveryTabs();
+  for (const card of state.recoveryCards) {
+    if (card.tab === "slot" && !card.redeemed) card.tab = pick(destinations);
+  }
+}
+
 function offerRecoveryCard(game) {
   if (!CONFIG.cards.SPAWN_ON_LOW_BALANCE || !state.gamesUnlocked || !state.cardActivated ||
       state.balance >= minimumCost(game) || state.pendingSpin || state.slot.round?.endAt ||
@@ -36,7 +47,7 @@ function offerRecoveryCard(game) {
     pin: String(number),
     coins: lowestCoins + Math.floor(Math.random() * (highestCoins - lowestCoins + 1)),
     color: pick(Object.keys(RECOVERY_CARD_COLORS)),
-    tab: pick(["chat", "games", ...GAME_IDS]),
+    tab: pick(recoveryTabs()),
     flipped: false,
     pinSeen: false,
     redeemed: false
@@ -156,4 +167,4 @@ function clearOpenCard() {
   openRecoveryCard = null;
 }
 
-export { offerRecoveryCard, renderRecoveryCard, initCards, redeemCard, clearOpenCard };
+export { offerRecoveryCard, renderRecoveryCard, initCards, redeemCard, clearOpenCard, relocateSlotRecoveryCards };
