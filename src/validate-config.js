@@ -23,7 +23,7 @@ export function validateConfig(config) {
     achievements: "SUPPORT_GRANTS GAME_ATTEMPTS TOAST_MS",
     loader: "PHRASE_MS WORKER_WAIT_MS PREVIEW_MS FIRST_VISIT_MS SLOW_MS PARALLEL_IMAGES SEEN_KEY",
     audio: "SLOT_VOLUME SCRATCH_VOLUME GIFT_VOLUME VICTORY_VOLUME WHEEL_RECORDING_SECONDS SLOT_RECORDING_SECONDS",
-    music: "FADE_MS FALLBACK ZONES",
+    music: "FADE_MS FADE_IN_MS FADE_IN_START_FRACTION TRANSITION_MS ZONES TRACKS",
     visuals: "STARTUP_SPIN_MS WHEEL_BOUNCE_MS STAKE_TRANSITION_MS SLOT_ROLLING_MS BOX_OPEN_MS BOX_GLOW_MS BOX_GLOW_DELAY_MS BOX_PRIZE_MS BOX_PRIZE_DELAY_MS",
     cache: "PREFIX VERSION"
   };
@@ -120,7 +120,9 @@ export function validateConfig(config) {
   requireValue(Number.isFinite(audio.WHEEL_RECORDING_SECONDS) && audio.WHEEL_RECORDING_SECONDS > 0, "audio.WHEEL_RECORDING_SECONDS");
   requireValue(Number.isFinite(audio.SLOT_RECORDING_SECONDS) && audio.SLOT_RECORDING_SECONDS > 0, "audio.SLOT_RECORDING_SECONDS");
   const musicTrack = track => typeof track?.file === "string" &&
-    /^assets\/audio\/music\/[a-z\d-]+\.(wav|mp3)$/.test(track.file) && unit(track.volume);
-  requireValue(musicTrack(config.music.FALLBACK) && musicTrack(config.music.ZONES.games) &&
-    Object.values(config.music.ZONES).every(track => track == null || musicTrack(track)), "music tracks");
+    /^assets\/audio\/music\/[a-z\d_-]+\.(wav|mp3)$/.test(track.file) && Number.isFinite(track.volume) && track.volume >= 0;
+  const { ZONES, TRACKS } = config.music;
+  requireValue(Object.values(TRACKS).every(musicTrack) &&
+    ["intro", "chat", "games", "slot", "wheel", "boxes", "scratch"].every(zone =>
+      Object.hasOwn(ZONES, zone) && (ZONES[zone] === null || Object.hasOwn(TRACKS, ZONES[zone]))), "music tracks");
 }

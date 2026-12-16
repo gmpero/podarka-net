@@ -182,21 +182,27 @@ export const CONFIG = {
     PARALLEL_IMAGES: 6,
     SEEN_KEY: "podarka-net:startup-seen",
   },
-  // Музыка по зонам, громкость от 0 до 1.
+  // Музыка по зонам, коэффициенты выравнивают громкость треков.
   music: {
-    FADE_MS: 260,
-    FALLBACK: { file: "assets/audio/music/club-stride-dynamic.wav", volume: 0.65 },
+    FADE_MS: 300,
+    FADE_IN_MS: 1200,
+    FADE_IN_START_FRACTION: 0.2,
+    TRANSITION_MS: 310,
     ZONES: {
-      loading: null,
-      intro: null,
-      chat: null,
-      games: { file: "assets/audio/music/valerasonggmpro.mp3", volume: 1 },
-      wheel: null,
-      slot: null,
-      boxes: null,
-      scratch: null,
-      robot: null,
-      finale: null,
+      intro: "waiting",
+      chat: "waiting",
+      games: "waiting",
+      slot: "valera",
+      wheel: "wheel",
+      boxes: "boxes",
+      scratch: "scratch",
+    },
+    TRACKS: {
+      waiting: { file: "assets/audio/music/waiting-loop.mp3", volume: 1.067 },
+      valera: { file: "assets/audio/music/valera-loop.mp3", volume: 0.811 },
+      wheel: { file: "assets/audio/music/wheel-of-fortune-loop.mp3", volume: 0.65 },
+      boxes: { file: "assets/audio/music/gift-boxes-loop.mp3", volume: 2.854 },
+      scratch: { file: "assets/audio/music/scratch-cards-loop.mp3", volume: 1.292 },
     },
   },
   // Длительности и задержки CSS-анимаций в мс, целые числа от 0.
@@ -214,6 +220,6 @@ export const CONFIG = {
   // Версия кеша изображений. Меняйте при замене под тем же именем.
   cache: {
     PREFIX: "podarka-net-images-",
-    VERSION: "v3",
+    VERSION: "v4",
   },
 };

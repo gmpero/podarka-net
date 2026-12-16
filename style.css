@@ -38,7 +38,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
   position: absolute;
   z-index: -1;
   inset: 0;
-  background: linear-gradient(0deg, #1a0c39aa, transparent 45%, #190b4044), url("assets/images/backgrounds/bg-main.png") center / cover no-repeat;
+  background: linear-gradient(0deg, #1a0c39aa, transparent 45%, #190b4044), url("assets/images/backgrounds/main-background.png") center / cover no-repeat;
 }
 .topbar {
   display: flex;
@@ -110,7 +110,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
   pointer-events: none;
   inset: auto 3% calc(100% - 19px);
   aspect-ratio: 690 / 220;
-  background: url("assets/images/backgrounds/captcha-snow.png") center top / 100% auto no-repeat;
+  background: url("assets/images/backgrounds/captcha-background.png") center top / 100% auto no-repeat;
 }
 .captcha-card h1 { margin: 0; font-size: 1.37rem; font-weight: 1000; }
 .seed {

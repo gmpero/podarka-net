@@ -1,9 +1,11 @@
 import { CONFIG } from "../game.config.js";
 
-export function createMusicPlayer(track) {
+export function createMusicPlayer(track, transition) {
   const positions = new Map();
   const unavailable = new Set();
-  let zone = "loading";
+  // HTMLMediaElement limits volume to 1. Preserve the track balance without Web Audio.
+  const fallbackHeadroom = Math.max(1, ...Object.values(CONFIG.music.TRACKS).map(track => track.volume));
+  let zone = "intro";
   let current;
   let running = false;
   let gain;
@@ -11,20 +13,30 @@ export function createMusicPlayer(track) {
   let fade;
   let timer;
   let pendingPlay;
+  let transitionTimer;
   let resumeAt;
 
   track.loop = true;
   track.preload = "none";
 
   function theme() {
-    const { ZONES, FALLBACK } = CONFIG.music;
-    return [ZONES[zone], ZONES.games, FALLBACK].find(candidate => candidate && !unavailable.has(candidate.file));
+    const { ZONES, TRACKS } = CONFIG.music;
+    const next = TRACKS[ZONES[zone]];
+    return next && !unavailable.has(next.file) ? next : undefined;
+  }
+
+  function cancelTransition() {
+    stopFade();
+    if (transitionTimer === undefined) return;
+    clearTimeout(transitionTimer);
+    transitionTimer = undefined;
+    transition.stop();
   }
 
   function setVolume(value) {
     volume = value;
     if (gain) gain.value = value;
-    else track.volume = value;
+    else track.volume = value / fallbackHeadroom;
   }
 
   function stopFade() {
@@ -32,9 +44,8 @@ export function createMusicPlayer(track) {
     fade = undefined;
   }
 
-  function fadeTo(target, done) {
+  function fadeTo(target, duration, done) {
     stopFade();
-    const duration = CONFIG.music.FADE_MS;
     if (!duration || volume === target) {
       setVolume(target);
       done?.();
@@ -44,23 +55,26 @@ export function createMusicPlayer(track) {
     const started = performance.now();
     fade = { target, done };
     const frame = () => {
-      const progress = Math.min(1, (performance.now() - started) / duration);
-      setVolume(from + (target - from) * progress);
+      const elapsed = performance.now() - started;
+      const progress = Math.min(1, elapsed / duration);
+      const envelope = target > from ? progress ** 2 : progress;
+      setVolume(from + (target - from) * envelope);
       if (progress === 1) {
         stopFade();
         done?.();
-      } else timer = setTimeout(frame, Math.max(1, Math.min(16, Math.ceil(duration * (1 - progress)))));
+      } else timer = setTimeout(frame, Math.max(1, Math.min(16, Math.ceil(duration - elapsed))));
     };
-    timer = setTimeout(frame, 16);
+    timer = setTimeout(frame, Math.min(16, duration));
   }
 
   function startPlayback() {
     if (pendingPlay || !track.paused) return;
+    setVolume(theme().volume * CONFIG.music.FADE_IN_START_FRACTION);
     const request = track.play();
     pendingPlay = request;
     request.then(() => {
       const wanted = theme();
-      if (pendingPlay === request && running && wanted?.file === current && !fade?.done) fadeTo(wanted.volume);
+      if (pendingPlay === request && running && wanted?.file === current && !fade?.done) fadeTo(wanted.volume, CONFIG.music.FADE_IN_MS);
     }, () => {}).finally(() => {
       if (pendingPlay === request) pendingPlay = undefined;
     });
@@ -71,25 +85,43 @@ export function createMusicPlayer(track) {
     if (current && !unavailable.has(current) && resumeAt === undefined) positions.set(current, track.currentTime);
     track.pause();
     pendingPlay = undefined;
-    if (!next) return;
-    current = next.file;
+    current = next?.file;
     resumeAt = positions.get(current);
     setVolume(0);
+    if (!next) return;
     track.src = current;
     track.preload = "auto";
     startPlayback();
   }
 
   function sync() {
-    if (!running) return;
+    if (!running || fade?.done || transitionTimer !== undefined) return;
     const next = theme();
-    if (!next) changeTrack(next);
-    else if (next.file === current) {
-      if (track.paused) startPlayback();
-      else if (!pendingPlay && (!fade || fade.target !== next.volume || fade.done)) fadeTo(next.volume);
-    } else if (!track.paused && volume > 0) {
-      if (!fade?.done) fadeTo(0, () => changeTrack(theme()));
-    } else changeTrack(next);
+    if (next?.file !== current) changeTrack(next);
+    else if (next && track.paused) startPlayback();
+    else if (next && !pendingPlay && fade?.target !== next.volume) fadeTo(next.volume, CONFIG.music.FADE_IN_MS);
+  }
+
+  function switchTheme() {
+    cancelTransition();
+    if (theme()?.file === current && current) {
+      sync();
+      return;
+    }
+    const delay = transition?.play();
+    if (delay) {
+      transitionTimer = setTimeout(() => {
+        transitionTimer = undefined;
+        transition.stop();
+        sync();
+      }, delay);
+    }
+    const finish = () => {
+      changeTrack();
+      sync();
+    };
+    if (!track.paused) fadeTo(0, CONFIG.music.FADE_MS, finish);
+    else finish();
   }
 
   track.onloadedmetadata = () => {
@@ -100,16 +132,17 @@ export function createMusicPlayer(track) {
   track.onerror = () => {
     if (!current) return;
     unavailable.add(current);
-    track.pause();
-    stopFade();
+    cancelTransition();
+    changeTrack();
     sync();
   };
 
   return {
     select(nextZone) {
       if (zone === nextZone) return;
+      const previous = theme();
       zone = nextZone;
-      sync();
+      if (running && previous?.file !== theme()?.file) switchTheme();
     },
     resume(volumeGain) {
       if (volumeGain && gain !== volumeGain) {
@@ -123,8 +156,9 @@ export function createMusicPlayer(track) {
     pause() {
       running = false;
       pendingPlay = undefined;
-      stopFade();
+      cancelTransition();
       track.pause();
+      setVolume(0);
     }
   };
 }

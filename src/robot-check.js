@@ -1,5 +1,5 @@
 import { CONFIG } from "../game.config.js";
-import { playEffect, syncMusicZone } from "./audio.js";
+import { playEffect } from "./audio.js";
 import { announceRobotCheckHint } from "./chat-events.js";
 import { ROBOT_CHECK } from "./content/robot-check.js";
 import { $ } from "./dom.js";
@@ -31,7 +31,6 @@ export function closeRobotCheck() {
   if (!$("robot-check").open) return;
   stopAttempt();
   $("robot-check").close();
-  syncMusicZone();
 }
 
 function renderProgress(progress) {
@@ -224,7 +223,6 @@ export function openRobotCheck() {
   const dialog = $("robot-check");
   if (dialog.open || document.hidden || !robotCheckAvailable() || state.activeTab !== "scratch" || activeRoundGame(state)) return;
   dialog.showModal();
-  syncMusicZone();
   startAttempt();
 }
 
@@ -294,7 +292,6 @@ export function initRobotCheck() {
   dialog.addEventListener("close", () => {
     if (dialog.open) return;
     stopAttempt();
-    syncMusicZone();
     if (state.activeTab === "scratch") $("buy-scratch")?.focus({ preventScroll: true });
   });
   document.addEventListener("visibilitychange", syncVisibility);

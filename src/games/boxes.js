@@ -107,14 +107,14 @@ function renderBoxes(play, round) {
     box.setAttribute("aria-label", BOXES_TEXT.LABEL(index + 1, opened ? symbolName(round.contents[index]) : ""));
     const body = new Image();
     body.className = "box-body";
-    body.src = "assets/images/games/gift-box-body.png";
+    body.src = "assets/images/games/box-body.png";
     body.alt = "";
     const glow = document.createElement("span");
     glow.className = "box-glow";
     glow.setAttribute("aria-hidden", "true");
     const lid = new Image();
     lid.className = "box-lid";
-    lid.src = "assets/images/games/gift-box-lid.png";
+    lid.src = "assets/images/games/box-lid.png";
     lid.alt = "";
     box.append(body, glow, lid);
     box.disabled = !choosing;

@@ -7,7 +7,6 @@ import { createMusicPlayer } from "./music.js";
 const soundStorageKey = `${CONFIG.storage.STORAGE_KEY}:sound`;
 let musicEnabled = true;
 let effectsEnabled = true;
-let audioStarted = false;
 try {
   const fallback = localStorage.getItem(soundStorageKey) ?? "on";
   musicEnabled = (localStorage.getItem(`${soundStorageKey}:music`) ?? fallback) !== "off";
@@ -17,7 +16,16 @@ try {
 }
 
 const musicTrack = new Audio();
-const music = createMusicPlayer(musicTrack);
+const transitionSound = new Audio("assets/audio/effects/screen-transition.wav");
+transitionSound.volume = 0.05;
+const music = createMusicPlayer(musicTrack, {
+  play() {
+    if (!effectsEnabled || document.hidden) return 0;
+    playGameTrack(transitionSound);
+    return CONFIG.music.TRANSITION_MS;
+  },
+  stop() { stopGameSound(transitionSound); }
+});
 const wheelSound = new Audio("assets/audio/effects/wheel-spin.wav");
 wheelSound.volume = 1;
 const slotSound = new Audio("assets/audio/effects/slot-spin.wav");
@@ -32,7 +40,8 @@ const extraEffects = Object.fromEntries(["jackpot", "coin", "hit", "valera-break
   track.volume = name === "valera-ad" ? CONFIG.valeraAds.SOUND_VOLUME : CONFIG.audio.VICTORY_VOLUME;
   return [name, track];
 }));
-const effectTracks = [wheelSound, slotSound, scratchSound, giftSound, ...Object.values(extraEffects)];
+const effectTracks = [transitionSound, wheelSound, slotSound, scratchSound, giftSound, ...Object.values(extraEffects)];
+prepareGameSound(transitionSound);
 prepareGameSound(wheelSound);
 prepareGameSound(slotSound);
 prepareGameSound(scratchSound);
@@ -97,25 +106,13 @@ function playSlotSound() {
   playGameTrack(slotSound, Math.max(0, duration - remaining) * rate / 1000, rate);
 }
 
-export function syncMusicZone() {
-  let zone = "loading";
-  if ($("startup-loader").hidden) {
-    const inClub = state.currentScreen === "cabinet" && state.agreement.accepted;
-    if (!inClub) zone = "intro";
-    else if ($("robot-check").open && state.activeTab === "scratch") zone = "robot";
-    else {
-      zone = state.gamesUnlocked ? state.activeTab : "chat";
-      if (zone === "chat" && state.storyComplete) zone = "finale";
-    }
-  }
+export function syncMusicZone(zone) {
   music.select(zone);
 }
 
 function startAudio() {
   if (document.hidden) return;
-  audioStarted = true;
   unlockGameSounds();
-  syncMusicZone();
   if (musicEnabled) music.resume(connectMusicGain(musicTrack));
   playWheelSound();
   playSlotSound();
@@ -125,7 +122,7 @@ function syncAudioVisibility() {
   if (document.hidden) {
     music.pause();
     for (const track of effectTracks) stopGameSound(track);
-  } else if (audioStarted) {
+  } else {
     startAudio();
   }
 }
@@ -155,6 +152,8 @@ function updateSoundSettings() {
 
 function initAudio() {
   renderSoundToggle();
+  if (musicEnabled && !document.hidden) music.resume();
+  globalThis.addEventListener?.("pageshow", syncAudioVisibility);
   document.addEventListener("pointerdown", unlockGameSounds, { capture: true });
   document.addEventListener("pointerup", startAudio, { capture: true });
   document.addEventListener("keydown", startAudio, { capture: true });

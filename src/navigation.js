@@ -58,7 +58,7 @@ function renderScreen() {
   if (displayedTab === "scratch" && tab !== "scratch") closeRobotCheck();
   if (displayedTab !== tab && (displayedTab === "scratch" || displayedTab === "games")) closeAdblockDialogs();
   displayedTab = tab;
-  syncMusicZone();
+  syncMusicZone(!$("startup-loader").hidden || !cabinet ? "intro" : tab);
   $("chat").hidden = !cabinet || tab !== "chat";
   if ($("chat").hidden) closeChat();
   $("wheel").hidden = !cabinet || tab !== "wheel";

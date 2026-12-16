@@ -18,16 +18,27 @@ self.addEventListener("activate", event => {
   })());
 });
 
+const pendingImages = new Map();
+
+async function loadImage(request) {
+  const cache = await caches.open(cacheName).catch(() => null);
+  const saved = await cache?.match(request).catch(() => null);
+  if (saved) return saved;
+  const response = await fetch(request, { cache: "reload" });
+  if (response.ok && cache) await cache.put(request, response.clone()).catch(() => {});
+  return response;
+}
+
 self.addEventListener("fetch", event => {
   const request = event.request;
   if (request.method !== "GET" || request.destination !== "image" ||
       !request.url.startsWith(assetDirectory.href) || !new URL(request.url).pathname.endsWith(".png")) return;
-  event.respondWith((async () => {
-    const cache = await caches.open(cacheName).catch(() => null);
-    const saved = await cache?.match(request).catch(() => null);
-    if (saved) return saved;
-    const response = await fetch(request, { cache: "reload" });
-    if (response.ok && cache) await cache.put(request, response.clone()).catch(() => {});
-    return response;
-  })());
+  // Share only identical image requests. Each consumer needs its own body.
+  const key = JSON.stringify([request.url, request.mode, request.credentials, [...(request.headers ?? [])]]);
+  let pending = pendingImages.get(key);
+  if (!pending) {
+    pending = loadImage(request).finally(() => pendingImages.delete(key));
+    pendingImages.set(key, pending);
+  }
+  event.respondWith(pending.then(response => response.clone()));
 });

@@ -197,10 +197,13 @@ function bindScratchGesture(grid) {
       const py = previous.y + dy * sample / samples;
       const cell = document.elementFromPoint(px, py)?.closest(".scratch-cell");
       if (!cell || cell.disabled || !grid.contains(cell)) continue;
-      const foil = cell.querySelector("canvas");
-      if (!foil) continue;
-      const bounds = foil.getBoundingClientRect();
-      const context = foil.getContext("2d");
+      // Geometry is stable for the interpolated points of one pointer event.
+      if (!dirty.has(cell)) {
+        const foil = cell.querySelector("canvas");
+        if (!foil) continue;
+        dirty.set(cell, { foil, bounds: foil.getBoundingClientRect(), context: foil.getContext("2d") });
+      }
+      const { foil, bounds, context } = dirty.get(cell);
       context.beginPath();
       context.ellipse(
         (px - bounds.left) * foil.width / bounds.width,
@@ -211,10 +214,9 @@ function bindScratchGesture(grid) {
       );
       context.fill();
       if (dx !== 0 || dy !== 0) scratchFeedback(cell, px, py);
-      dirty.set(cell, foil);
     }
-    for (const [cell, foil] of dirty) {
-      const { data } = foil.getContext("2d").getImageData(0, 0, foil.width, foil.height);
+    for (const [cell, { foil, context }] of dirty) {
+      const { data } = context.getImageData(0, 0, foil.width, foil.height);
       let erased = 0;
       for (let alpha = 3; alpha < data.length; alpha += 4) {
         if (data[alpha] < 64) erased++;
