@@ -4,8 +4,12 @@ export function isFreePlay(progress) {
   return progress.global?.current === 3;
 }
 
+export function isVip(progress) {
+  return progress.global?.current === 4;
+}
+
 export function usesLevelTwo(progress, game) {
-  return progress.global?.current === 2 || (isFreePlay(progress) && progress.versions?.[game] === 2);
+  return progress.global?.current === 2 || isVip(progress) || (isFreePlay(progress) && progress.versions?.[game] === 2);
 }
 
 export function drawGameVersions(random = Math.random) {

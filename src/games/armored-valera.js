@@ -6,7 +6,7 @@ import { renderScreen } from "../navigation-hooks.js";
 import { markAnimation } from "../game-activity.js";
 import { playEffect, stopEffect } from "../audio.js";
 import { CONFIG } from "../settings.js";
-import { isFreePlay } from "../game-variants.js";
+import { isFreePlay, isVip } from "../game-variants.js";
 import { recordEvent } from "../achievements.js";
 
 const HIT_DELAY = 220;
@@ -14,7 +14,7 @@ let introTimer;
 let latestImpact;
 
 function createIntro() {
-  if (isFreePlay(state)) return { hits: 0, lines: ["Автомат готов."], cursor: 0, nextAt: null };
+  if (isFreePlay(state) || isVip(state)) return { hits: 0, lines: ["Автомат готов."], cursor: 0, nextAt: null };
   const first = state.global.snapshots[1];
   if (first?.hammer?.earned || state.hammer.earned) {
     state.hammer = { earned: true, held: true, used: false };
@@ -81,6 +81,7 @@ export function strikeArmoredValera() {
       (latestImpact?.armor === armor && now - latestImpact.at < HIT_DELAY)) return false;
   latestImpact = { armor, at: now };
   armor.hits++;
+  state.global.playStatistics.hits++;
   armor.lastHitLine = ARMORED_HIT_LINES[armor.hits] ?? null;
   if (armor.hits === 3) unlockItem(state, "timeMachine");
   recordEvent("armoredStrike");

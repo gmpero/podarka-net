@@ -2,6 +2,7 @@ import { CONFIG } from "./settings.js";
 import { activeRoundGame } from "./rules.js";
 import { unlockItem } from "./items.js";
 import { GAME_IDS } from "./content.js";
+import { newPlayStatistics, restorePlayStatistics } from "./play-statistics.js";
 
 export const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const count = n => Number.isSafeInteger(n) && n >= 0 ? n : 0;
@@ -14,14 +15,16 @@ export function localSnapshot({ formatVersion, global, achievements, ...local })
 }
 
 export function createGlobal() {
-  return { current: 1, unlocked: [1], finished: false, snapshots: {}, statistics: {} };
+  return { current: 1, unlocked: [1], finished: false, snapshots: {}, statistics: {}, playStatistics: newPlayStatistics() };
 }
 
 export function restoreGlobal(raw) {
   const global = createGlobal();
   if (!isRecord(raw)) return global;
+  global.playStatistics = restorePlayStatistics(raw.playStatistics);
   global.current = valid(raw.current) ? raw.current : 1;
   global.finished = raw.finished === true;
+  if (isRecord(raw.credits)) global.credits = { ...raw.credits };
   global.highestBalance = count(raw.highestBalance);
   if (isRecord(raw.cycleTotals)) {
     global.cycleTotals = Object.fromEntries([...GAME_IDS, "armoredHits"].map(id => [id, count(raw.cycleTotals[id])]));
@@ -74,7 +77,7 @@ export function syncProgress(progress) {
     const number = game === "wheel" ? round.number : progress[game].attempts + Number(game === "boxes" && !!round.choosing);
     progress.roundIds[game] = prefix + game + "/" + number;
   }
-  if (progress.storyComplete && current < CONFIG.levels.length) progress.events.archiveAvailable = true;
+  if (archiveAvailable(progress)) progress.events.archiveAvailable = true;
 }
 
 export function canSwitch(progress, target) {
@@ -82,4 +85,13 @@ export function canSwitch(progress, target) {
     progress.global.unlocked.includes(target) && !progress.events.unpack && !activeRoundGame(progress) &&
     !progress.items.pending && !progress.support.pending &&
     (progress.global.current > 1 || !progress.scratch.special?.pendingCheck);
+}
+
+export function levelPickerAvailable(progress) {
+  return progress.global.unlocked.includes(3);
+}
+
+export function archiveAvailable(progress) {
+  if (progress.global.current === 3) return progress.events.vipAvailable === true;
+  return progress.global.current < 3 && progress.storyComplete;
 }

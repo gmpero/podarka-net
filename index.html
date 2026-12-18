@@ -12,13 +12,14 @@
     .booting { background: #170e32; color: #fff3ed; }
     .booting .game { visibility: hidden; }
     #startup-loader {
+      --startup-base: radial-gradient(ellipse at 50% 38%, #422062, #170e32 68%);
       position: fixed;
       inset: 0;
       z-index: 100;
       display: grid;
       place-items: center;
       padding: 24px;
-      background: radial-gradient(ellipse at 50% 38%, #422062, #170e32 68%);
+      background: var(--startup-base);
       color: #fff3ed;
       font: 700 1rem/1.4 system-ui, sans-serif;
       text-align: center;
@@ -65,8 +66,8 @@
     .startup-signature img { width: 34px; height: auto; }
     :root[data-level="2"].booting { background: #051837; color: #eefbff; }
     :root[data-level="2"] #startup-loader {
-      background:
-        radial-gradient(ellipse at 50% 34%, #1a69e8 0%, #08357e 46%, #051836 83%);
+      --startup-ice: radial-gradient(ellipse at 50% 34%, #1a69e8 0%, #08357e 46%, #051836 83%);
+      background: var(--startup-ice);
       color: #eefbff;
     }
     :root[data-level="2"] .startup-brand span { color: #9deaff; }
@@ -84,7 +85,66 @@
     :root[data-level="3"] .startup-brand span { color: #ffce90; }
     :root[data-level="3"] .startup-spinner { border-color: #ffbb855c; border-top-color: #fff3dc; border-right-color: #ff904d; }
     :root[data-level="3"] .startup-signature { color: #ffe1c1; }
+    :root[data-level="4"].booting { background: #261a08; color: #fff4d8; }
+    :root[data-level="4"] #startup-loader {
+      --startup-gold: radial-gradient(ellipse at 50% 30%, #765414, #3e290d 52%, #211608 88%);
+      isolation: isolate;
+      overflow: hidden;
+      background: var(--startup-gold);
+      color: #fff4d8;
+    }
+    :root[data-level="4"] .startup-brand span { color: #ffda7c; }
+    :root[data-level="4"] .startup-spinner { border-color: #dbb05d66; border-top-color: #fff4c4; border-right-color: #ffbd48; }
+    :root[data-level="4"] .startup-signature { color: #ffe4aa; }
     @media (prefers-reduced-motion: no-preference) {
+      :root[data-level="4"] #startup-loader.level-loading {
+        background: radial-gradient(ellipse at 33% 79%, #b24b18, #672a1c 48%, #28100e 86%);
+      }
+      :root[data-level="4"] #startup-loader.level-loading::before,
+      :root[data-level="4"] #startup-loader.level-loading::after {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        inset: 0;
+        pointer-events: none;
+        animation: pour-gold calc(var(--level-loading-duration) * .78) ease-in-out both;
+      }
+      :root[data-level="4"] #startup-loader.level-loading::before { background: var(--startup-gold); }
+      :root[data-level="4"] #startup-loader.level-loading::after {
+        background: linear-gradient(110deg, transparent 12%, #ffbf3177 38%, #ffe49790 51%, #d4922733 68%, transparent 90%);
+        animation-name: gold-glint;
+      }
+      :root[data-level="2"] #startup-loader.level-loading {
+        isolation: isolate;
+        overflow: hidden;
+        background: var(--startup-base);
+      }
+      :root[data-level="2"] #startup-loader.level-loading::before,
+      :root[data-level="2"] #startup-loader.level-loading::after {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        inset: 0;
+        pointer-events: none;
+        animation-duration: calc(var(--level-loading-duration) * .78);
+        animation-timing-function: ease-in-out;
+        animation-fill-mode: both;
+      }
+      :root[data-level="2"] #startup-loader.level-loading::before {
+        background: var(--startup-ice);
+        animation-name: freeze-screen;
+      }
+      :root[data-level="2"] #startup-loader.level-loading::after {
+        background:
+          linear-gradient(143deg, #ddfcffbf 0 3%, transparent 3.4% 12%, #c1f3ff70 12.2% 12.8%, transparent 13%) top left / 68% 46% no-repeat,
+          linear-gradient(226deg, #deffffb3 0 4%, transparent 4.4% 14%, #a1e8ff80 14.3% 15%, transparent 15.3%) top right / 62% 44% no-repeat,
+          radial-gradient(ellipse at 0% 50%, #b7edff75, transparent 38%),
+          radial-gradient(ellipse at 100% 80%, #b7edff80, transparent 41%);
+        animation-name: freeze-frost;
+      }
+      :root[data-level="2"] .level-loading .startup-brand span {
+        animation: freeze-brand calc(var(--level-loading-duration) * .78) ease-in-out both;
+      }
       :root[data-level="3"] #startup-loader.level-loading::before,
       :root[data-level="3"] #startup-loader.level-loading::after {
         content: "";
@@ -115,6 +175,30 @@
         animation-name: thaw-droplets;
         animation-timing-function: ease-in;
       }
+    }
+    @keyframes pour-gold {
+      0% { clip-path: polygon(0 100%, 100% 100%, 100% 100%, 78% 100%, 53% 100%, 29% 100%, 0 100%); }
+      52% { clip-path: polygon(0 100%, 100% 100%, 100% 63%, 78% 49%, 53% 57%, 29% 35%, 0 51%); }
+      100% { clip-path: polygon(0 100%, 100% 100%, 100% 0, 78% 0, 53% 0, 29% 0, 0 0); }
+    }
+    @keyframes gold-glint {
+      0%, 28% { opacity: 0; transform: translateX(-75%); }
+      60% { opacity: .8; }
+      100% { opacity: 0; transform: translateX(90%); }
+    }
+    @keyframes freeze-screen {
+      0%, 10% { clip-path: polygon(0 0, 100% 0, 100% 0, 84% 0, 66% 0, 49% 0, 28% 0, 12% 0, 0 0); }
+      52% { clip-path: polygon(0 0, 100% 0, 100% 63%, 84% 49%, 66% 56%, 49% 40%, 28% 52%, 12% 47%, 0 62%); }
+      100% { clip-path: polygon(0 0, 100% 0, 100% 100%, 84% 100%, 66% 100%, 49% 100%, 28% 100%, 12% 100%, 0 100%); }
+    }
+    @keyframes freeze-frost {
+      0%, 10% { opacity: 0; }
+      60% { opacity: .8; }
+      100% { opacity: 0; }
+    }
+    @keyframes freeze-brand {
+      from { color: #ffd568; }
+      to { color: #9deaff; }
     }
     @keyframes thaw-ice {
       0%, 12% { clip-path: polygon(0 0, 100% 0, 100% 100%, 83% 100%, 67% 100%, 47% 100%, 28% 100%, 11% 100%, 0 100%); opacity: 1; }
@@ -205,6 +289,10 @@
           <span class="usb-stick" aria-hidden="true"><span>Флешка</span></span>
         </button>
       </div>
+      <button id="credits-replay" type="button" hidden>
+        <span class="credits-replay-icon" aria-hidden="true"></span>
+        <span><strong>Итоги обращения</strong><small>Финальные титры и статистика</small></span>
+      </button>
       <ul id="achievement-list"></ul><p id="achievement-footnote"></p>
     </dialog>
     <section class="screen challenge-screen" id="games" aria-label="Испытания" hidden>
@@ -215,7 +303,7 @@
             <h1>Испытания клуба</h1>
             <p class="balance" id="club-balance"></p>
           </header>
-          <div class="hub-progress">
+          <div class="hub-progress" id="hub-progress">
             <span id="gift-number-label">Номер подарка</span>
             <p class="gift-number" id="gift-number" aria-labelledby="gift-number-label" aria-live="polite"></p>
           </div>
@@ -290,6 +378,9 @@
           </div>
           <img class="wheel-arrow" id="arrow" src="assets/images/games/wheel-arrow.png" alt="">
           <button id="wheel-sector-handle" type="button" aria-label="Граница сектора джекпота" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown" hidden></button>
+          <button id="vip-compass-reset" class="context-item" type="button" aria-label="Циркуль. Вернуть исходный сектор" title="Вернуть исходный сектор" hidden>
+            <img src="assets/images/games/item-compass.png" alt="">
+          </button>
         </div>
         <p class="result" id="result" role="status"></p>
         <div class="stakes" id="stakes" role="group" aria-label="Ставка"></div>
@@ -443,6 +534,53 @@
         <button id="extract-retry" type="button" hidden>Повторить</button>
       </div>
     </dialog>
+    <section id="credits" aria-labelledby="credits-title" hidden>
+      <div class="credits-snow" aria-hidden="true">·　✦　·　·　✧　·</div>
+      <div id="credits-scroll" tabindex="0" aria-label="Финальные титры">
+        <section>
+          <h1 id="credits-title">Подарка.нет</h1>
+          <p>Сервис получения новогодних подарков</p>
+          <h2>Спасибо, что выбрали наш сервис!</h2>
+          <p>Хотя особого выбора у вас, конечно, не было.</p>
+        </section>
+        <section>
+          <h2>НАД ИГРОЙ РАБОТАЛИ</h2>
+          <dl>
+            <dt>Идея, сценарий и разработка</dt><dd>gmpero</dd>
+            <dt>Соучастник происходящего</dt><dd>ChatGPT</dd>
+            <dt>Создание препятствий</dt><dd>Валера</dd>
+            <dt>Незаконное распространение информации</dt><dd>Пользователь 405</dd>
+            <dt>Поедание салатов</dt><dd>Служба поддержки</dd>
+            <dt>Терпение, упорство и моральная устойчивость</dt><dd id="credits-player"></dd>
+          </dl>
+          <div class="credits-attribution">
+            <h3>Музыкальное сопровождение</h3>
+            <p><a href="https://www.scottbuckley.com.au/library/the-climb/" target="_blank" rel="noopener">The Climb — Scott Buckley</a></p>
+            <p><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> · фрагмент 4:32–5:02, добавлены плавные переходы и снижена громкость</p>
+          </div>
+        </section>
+        <section>
+          <h2>С Новым 2027 годом!</h2>
+          <p>Пусть в новом году получить желаемое будет гораздо проще, чем в нашем сервисе.</p>
+          <p>Создано с любовью и некоторым пренебрежением к вашему свободному времени.</p>
+        </section>
+        <section id="credits-results">
+          <h2>ИТОГИ ОБРАЩЕНИЯ</h2>
+          <p>Ваше сотрудничество с нашим сервисом</p>
+          <div id="credits-statistics"></div>
+          <p id="credits-statistics-note" hidden>Новые показатели учитываются с момента обновления. Тире означает, что данных пока нет.</p>
+          <h3>Результат всех ваших усилий</h3>
+          <strong class="credits-gift">1 подарок</strong>
+          <p>Оно того стоило. Надеемся.</p>
+          <p>Считаем наше сотрудничество продуктивным.</p>
+          <small>© Подарка.нет, 2026</small>
+        </section>
+      </div>
+      <footer class="credits-actions">
+        <button id="credits-pause" class="button" type="button">Пауза</button>
+        <button id="credits-exit" class="button" type="button" hidden>Завершить обращение</button>
+      </footer>
+    </section>
   </main>
   <script>
     (() => {

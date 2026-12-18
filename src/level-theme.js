@@ -1,6 +1,6 @@
 import { $ } from "./dom.js";
 
-const themeColors = ["#211047", "#08285c", "#39170f"];
+const themeColors = ["#211047", "#08285c", "#39170f", "#2d1f09"];
 
 export function setLevelTheme(level) {
   document.documentElement?.setAttribute?.("data-level", String(level));

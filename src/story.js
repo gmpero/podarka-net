@@ -18,7 +18,7 @@ function chatScript() {
   if (state.global.current > 1) return [];
   const intro = state.welcomeCardCount ? CHAT.CHAT_SCRIPT_NO_JACKPOT : CHAT.CHAT_SCRIPT_NO_JACKPOT.map(entry => entry.withoutCard ? { ...entry, botReply: entry.withoutCard } : entry);
   const number = giftNumber();
-  if (!number || state.events.firstEnding || (!state.numberSent && state.chatStep <= intro.length && !state.storyComplete)) return intro.map(personalize);
+  if (!number || state.events.firstEnding) return intro.map(personalize);
   const [first, ...rest] = CHAT.CHAT_SCRIPT_WITH_JACKPOT;
   return [...intro, { ...first, userText: number }, ...rest].map(personalize);
 }

@@ -12,7 +12,8 @@ import { renderScreen } from "../navigation-hooks.js";
 import { fullTurn, sectorAngle, normalize, positionFor, startPosition } from "../wheel-geometry.js";
 import { state, save } from "../state.js";
 import { wheelOutcome, isPrizeAttempt } from "../rules.js";
-import { stakes, canPlay, credit, debit, winPayout } from "../economy.js";
+import { stakes, canPlay, credit, creditGameWin, debit, winPayout } from "../economy.js";
+import { recordRoundStatistics } from "../play-statistics.js";
 import { specialResultLine, takeNearMiss } from "../progression.js";
 import { playWheelSound, stopGameSound, wheelSound } from "../audio.js";
 import { renderAttempts, renderRoundNavigation, symbolIcon } from "../game-ui.js";
@@ -21,6 +22,8 @@ import { hasItem } from "../items.js";
 import { celebrateJackpot } from "../victory.js";
 import { LEVEL_WHEEL } from "../content/level-wheel.js";
 import { LEVEL_WHEEL_MIN, levelWheelLanding } from "../level-wheel-geometry.js";
+import { isFreePlay, isVip } from "../game-variants.js";
+import { cycleOutcome, finishCycleRound } from "../cycle-rules.js";
 import { clearCompassReaction, compassDragging, compassReaction, compassWheelWidth, initCompassWheel, isCompassWheel, leaveCompassWheel, renderCompassWheel } from "./wheel-compass.js";
 
 let spinAnimations = [];
@@ -29,8 +32,8 @@ let spinTimeout;
 function renderWheel() {
   renderCompassWheel();
   const stage = $("wheel-stage");
-  stage.querySelector(".context-item")?.remove();
-  const compass = itemIcon("compass", "wheel");
+  stage.querySelector("img.context-item")?.remove();
+  const compass = isVip(state) ? null : itemIcon("compass", "wheel");
   if (compass) stage.append(compass);
   renderRoundNavigation();
   const running = state.pendingSpin !== null;
@@ -75,21 +78,25 @@ function spin() {
   if (!canPlay(amount)) return;
 
   const number = state.spinCount + 1;
+  const cycle = isFreePlay(state);
+  const vip = isVip(state);
+  const planned = cycle ? cycleOutcome(state, "wheel", number) : null;
   if (isCompassWheel()) {
     const sectorWidth = compassWheelWidth();
     const compass = hasItem(state, "compass");
-    const landing = levelWheelLanding(sectorWidth, compass);
-    const outcome = landing.won ? ("wheel" in state.digits ? "real" : "jackpot") : "lose";
-    const text = outcome === "jackpot" ? LEVEL_WHEEL.jackpot
+    const guaranteed = planned === "real" || planned === "jackpot";
+    const landing = levelWheelLanding(sectorWidth, compass, Math.random, guaranteed || undefined);
+    const outcome = landing.won ? (vip || "wheel" in state.digits ? "real" : "jackpot") : "lose";
+    const text = cycle || vip ? resultText(outcome, option.id, amount, number) : outcome === "jackpot" ? LEVEL_WHEEL.jackpot
       : outcome === "real" ? LEVEL_WHEEL.repeat
       : (!compass && LEVEL_WHEEL.hints[number]) || resultText("lose", option.id, amount, number);
     startSpin({ amount, number, outcome, position: landing.position, nearMiss: false, text, sectorWidth });
     return;
   }
-  const outcome = wheelOutcome(state, number, option.id);
+  const outcome = planned ?? wheelOutcome(state, number, option.id);
   const sectors = CONFIG.wheel.WHEEL_SECTORS.flatMap((kind, index) => kind === (outcome === "real" ? "jackpot" : outcome) ? [index] : []);
-  const almostJackpot = option.id !== "all" && isPrizeAttempt(state, "wheel", number);
-  const nearMiss = almostJackpot || takeNearMiss("wheel", number, outcome);
+  const almostJackpot = !cycle && option.id !== "all" && isPrizeAttempt(state, "wheel", number);
+  const nearMiss = !cycle && (almostJackpot || takeNearMiss("wheel", number, outcome));
   let text;
   const hintIndex = state.wheelJackpotHintIndex ?? 0;
   if (almostJackpot && hintIndex < wheelJackpotHints.length) {
@@ -122,12 +129,14 @@ function finishSpin() {
   stopGameSound(wheelSound);
   const { amount, number, outcome, position, text } = pending;
   const level2 = Number.isFinite(pending.sectorWidth);
-  if (level2 && outcome === "real") {
-    credit(amount);
-    celebrateJackpot("wheel", "real", amount);
+  let payout = 0;
+  if (level2 && state.global.current === 2 && outcome === "real") {
+    payout = credit(amount);
+    recordRoundStatistics(state.global.playStatistics, "jackpotReturn");
+    celebrateJackpot("wheel", "real", payout);
   } else {
-    const paid = settleResult("wheel", outcome, amount);
-    if (level2 && outcome === "jackpot") credit(winPayout(amount, "real") - paid);
+    payout = settleResult("wheel", outcome, amount);
+    if (level2 && state.global.current === 2 && outcome === "jackpot") creditGameWin(winPayout(amount, "real") - payout);
   }
   if (outcome === "jackpot") {
     state.jackpotDone = true;
@@ -137,9 +146,10 @@ function finishSpin() {
   state.spinCount = number;
   state.position = position;
   const line = outcome === "jackpot" ? WHEEL_TEXT.JACKPOT(text, state.digits.wheel)
-    : !level2 && outcome === "lose" && state.balance === 0 ? WHEEL_TEXT.ZERO_BALANCE : text;
+    : !level2 && outcome === "lose" && state.balance === 0 ? WHEEL_TEXT.ZERO_BALANCE : text.replace(/\+\d+ монет/, `+${payout} монет`);
   state.result = { outcome, text: line };
   state.pendingSpin = null;
+  finishCycleRound(state, "wheel", number, outcome);
   if (level2 && (outcome === "jackpot" || outcome === "real") &&
       pending.sectorWidth === LEVEL_WHEEL_MIN && hasItem(state, "compass")) recordEvent("originalSector");
   recordEvent("attempt", "wheel");

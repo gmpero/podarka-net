@@ -10,12 +10,13 @@ import { playEffect } from "./audio.js";
 import { isVictoryActive } from "./rules.js";
 import { personalization } from "./personalization.js";
 import { FEMALE_GUEST_LINES } from "./content/chat.js";
-import { LEVEL_STORY } from "./content/level-story.js";
+import { LEVEL_STORY, SECOND_LEVEL_STORY_REVISION } from "./content/level-story.js";
 import { LEVEL_BOXES } from "./content/level-boxes.js";
 import { giftNumber } from "./progression.js";
 import { issueArchivePassword } from "./state.js";
 import { recordEvent, renderAchievementUI } from "./achievements.js";
 import { renderScreen } from "./navigation-hooks.js";
+import { openCredits } from "./credits.js";
 
 let previousTick;
 let lastState;
@@ -79,12 +80,20 @@ function addIncoming(id, type, text, name) {
 
 function storyScene() {
   const level = state.global.current;
-  if (level > 1 && state.events.playIntro) {
-    const intro = level === 2 ? "secondIntro" : "thirdIntro";
-    if (storyEntry(intro)) return intro;
+  if (level === 3 && state.events.vipAccess && storyEntry("vipAccess")) return "vipAccess";
+  if (level === 4 && state.activeTab === "chat") {
+    if (state.events.playIntro && storyEntry("vipIntro")) return "vipIntro";
+    if (state.achievements.vipLoss && storyEntry("vipEnding")) return "vipEnding";
+  }
+  if (state.events.playIntro) {
+    if (level === 2 && storyEntry("secondIntro")) return "secondIntro";
+    if (level === 3 && !state.gamesUnlocked) {
+      if (storyEntry("thirdFinal")) return "thirdFinal";
+      if (state.events.creditsReturned && storyEntry("thirdAfterCredits")) return "thirdAfterCredits";
+    }
   }
   if (state.storyComplete || !state.gamesUnlocked || !giftNumber()) return;
-  if (level === 1 && (!state.numberSent || state.events.firstEnding)) return "firstEnding";
+  if (level === 1 && state.events.firstEnding) return "firstEnding";
   if (level === 2) return "secondEnding";
 }
 
@@ -104,63 +113,79 @@ export function storyChoices() {
   return storyEntry(storyScene())?.choices?.map(localized) ?? [];
 }
 
+export function pendingStoryNumber() {
+  return !state.numberSent && storyEntry(storyScene())?.action === "sendNumber" ? giftNumber() : "";
+}
+
+export function sendStoryNumber() {
+  const number = pendingStoryNumber();
+  if (!number || state.activeTab !== "chat" || state.replyAt !== null || state.nextPhraseAt !== null) return false;
+  const scene = storyScene();
+  const previous = state.events[scene] && { ...state.events[scene] };
+  state.numberSent = true;
+  addIncoming(scene, "user", number);
+  advanceScene(scene, Date.now());
+  if (save()) return true;
+  state.incoming.pop();
+  state.numberSent = false;
+  if (previous) state.events[scene] = previous;
+  else delete state.events[scene];
+  return false;
+}
+
 export function storySupportIsTyping() {
   const scene = storyScene();
-  return storyEntry(scene)?.type === "bot" && state.events[scene]?.nextAt != null;
+  return supportTypingEntry(storyEntry(scene)) && state.events[scene]?.nextAt != null;
 }
 
 export function storyIsAdvancing() {
   const entry = storyEntry(storyScene());
-  return Boolean(entry && !entry.choices);
+  return Boolean(entry && !entry.choices && entry.action !== "sendNumber");
 }
 
 export function supportReplyDelay() {
   return state.global.current === 2 ? CONFIG.chat.SECOND_LEVEL_TYPING_DELAY_MS : CONFIG.chat.CHAT_TYPING_DELAY_MS;
 }
 
+function supportTypingEntry(entry) {
+  return entry?.type === "bot" || entry?.typing === true;
+}
+
 function advanceScene(scene, now) {
   const progress = state.events[scene] ??= { cursor: 0 };
+  if (state.global.current === 2) progress.revision = SECOND_LEVEL_STORY_REVISION;
   progress.cursor++;
   const next = storyEntry(scene);
-  const delay = next?.type === "bot" ? supportReplyDelay() : CONFIG.chat.SERIES_LINE_MS;
+  const delay = supportTypingEntry(next) ? supportReplyDelay() : CONFIG.chat.SERIES_LINE_MS;
   progress.nextAt = next && !next.choices ? now + (next.delay ?? delay) : null;
 }
 
 export function chooseStoryReply(index) {
   const scene = storyScene();
   const choice = storyEntry(scene)?.choices?.[index];
-  if (!choice) return false;
+  if (!choice || state.replyAt !== null || state.nextPhraseAt !== null) return false;
   addIncoming(scene, "user", localized(choice));
   advanceScene(scene, Date.now());
-  if (choice.unlockGames) state.gamesUnlocked = true;
   save();
-  if (choice.unlockGames) renderScreen();
-  return true;
-}
-
-function unlockCompletedThirdIntro() {
-  if (state.global.current !== 3 || state.gamesUnlocked || !state.events.playIntro ||
-      !(state.events.thirdIntro?.cursor >= LEVEL_STORY.thirdIntro.length)) return false;
-  state.gamesUnlocked = true;
   return true;
 }
 
 function tickStory(now) {
   const scene = storyScene();
   const entry = storyEntry(scene);
-  if (!entry) {
-    if (!unlockCompletedThirdIntro()) return false;
-    save();
+  if (!entry || entry.choices || entry.action === "sendNumber" || (state.events[scene]?.nextAt ?? 0) > now ||
+      state.replyAt !== null || state.nextPhraseAt !== null) return false;
+  if (entry.action === "openCredits") {
+    advanceScene(scene, now);
+    openCredits(false);
     return true;
   }
-  if (entry.choices || (state.events[scene]?.nextAt ?? 0) > now ||
-      state.replyAt !== null || state.nextPhraseAt !== null) return false;
   let text = localized(entry);
-  if (entry.action === "sendNumber") {
-    text = giftNumber();
-    state.numberSent = true;
-  } else if (entry.action === "archivePassword") {
-    text = "Пароль от архива с подарком: " + issueArchivePassword(state) + ".";
+  if (entry.action === "archivePassword") {
+    const password = issueArchivePassword(state);
+    text = text ? text.replace("[ПАРОЛЬ]", password) : "Пароль от архива с подарком: " + password + ".";
+  } else if (entry.action === "unlockGames") {
+    state.gamesUnlocked = true;
   } else if (entry.action === "completeArchive") {
     state.storyComplete = true;
     recordEvent("story");
@@ -171,7 +196,6 @@ function tickStory(now) {
   }
   addIncoming(scene, entry.type, text, entry.name);
   advanceScene(scene, now);
-  unlockCompletedThirdIntro();
   save();
   return true;
 }

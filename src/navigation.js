@@ -5,7 +5,7 @@ import { renderAgreement } from "./agreement.js";
 import { NAVIGATION_TEXT, SLOT_TEXT } from "./content/games.js";
 import { CONTENT, GAME_NAMES, GAME_IDS } from "./content.js";
 import { $, button } from "./dom.js";
-import { state, save, completeFreeCycle } from "./state.js";
+import { state, save } from "./state.js";
 import { minimumCost } from "./economy.js";
 import { giftNumber } from "./progression.js";
 import { offerRecoveryCard, renderRecoveryCard } from "./cards.js";
@@ -20,11 +20,14 @@ import { closeRobotCheck } from "./robot-check.js";
 import { canInstallAdblock, closeAdblockDialogs, showScratchLicense } from "./adblock.js";
 import { syncMusicZone } from "./audio.js";
 import { setLevelTheme } from "./level-theme.js";
+import { VIP_CHAT } from "./content/vip.js";
+import { levelPickerAvailable } from "./levels.js";
 import { renderItemReward } from "./item-ui.js";
 import { LEVEL_BOXES } from "./content/level-boxes.js";
 import { LEVEL_SCRATCH } from "./content/level-scratch.js";
 import { leaveCompassWheel } from "./games/wheel-compass.js";
-import { isFreePlay, usesLevelTwo } from "./game-variants.js";
+import { isFreePlay, isVip, usesLevelTwo } from "./game-variants.js";
+import { useNextVersion } from "./cycle-rules.js";
 
 const GAME_ART = {
   slot: "slot-cabinet.png",
@@ -36,7 +39,7 @@ const GAME_ART = {
 function showGameWelcome(tab) {
   const dialog = $("game-welcome");
   if (dialog.open && dialog.dataset.game !== tab) dialog.close();
-  if (isFreePlay(state) || (tab === "slot" && isArmoredSlot(state))) return;
+  if (isFreePlay(state) || isVip(state) || (tab === "slot" && isArmoredSlot(state))) return;
   const welcome = tab === "boxes" && usesLevelTwo(state, "boxes")
     ? [GAME_NAMES.boxes, LEVEL_BOXES.description, "К коробкам"]
     : tab === "scratch" && usesLevelTwo(state, "scratch")
@@ -53,13 +56,15 @@ function showGameWelcome(tab) {
 }
 
 let displayedTab;
+let displayedCycle;
 
 function renderScreen() {
-  if (completeFreeCycle()) {
+  if (isFreePlay(state) && displayedCycle !== state.cycle && !state.pendingSpin) {
     leaveSlot(true);
     leaveCompassWheel();
     setWheelPosition(state.position);
   }
+  displayedCycle = isFreePlay(state) ? state.cycle : undefined;
   setLevelTheme(state.global.current);
   const entry = state.currentScreen === "level-entry" && state.global.current > 1;
   $("level-entry").hidden = !entry;
@@ -68,14 +73,23 @@ function renderScreen() {
   const levelTitle = $("level-title");
   $("level-suffix").textContent = title.slice(CONFIG.levels[0].title.length);
   const picker = $("level-picker");
-  picker.hidden = state.global.unlocked.length < 2;
-  levelTitle.disabled = picker.hidden;
+  picker.hidden = !levelPickerAvailable(state);
+  levelTitle.disabled = !previousLevel && picker.hidden;
   levelTitle.title = previousLevel ? "Вернуться в " + previousLevel.title : picker.hidden ? "" : "Выбрать уровень";
   levelTitle.setAttribute("aria-label", levelTitle.title ? title + ". " + levelTitle.title : title);
   $("level-options").replaceChildren(...state.global.unlocked.map(id => {
     const option = document.createElement("button");
     option.type = "button";
-    option.textContent = CONFIG.levels[id - 1].title;
+    const level = CONFIG.levels[id - 1];
+    if (level.version === "vip") {
+      const base = CONFIG.levels[0].title;
+      const suffix = document.createElement("sup");
+      suffix.textContent = level.title.slice(base.length).trim();
+      option.append(base, suffix);
+      option.setAttribute("aria-label", level.title);
+    } else {
+      option.textContent = level.title;
+    }
     option.dataset.level = id;
     option.disabled = id === state.global.current;
     if (option.disabled) option.setAttribute("aria-current", "true");
@@ -100,7 +114,7 @@ function renderScreen() {
   if (displayedTab === "scratch" && tab !== "scratch") closeRobotCheck();
   if (displayedTab !== tab && (displayedTab === "scratch" || displayedTab === "games")) closeAdblockDialogs();
   displayedTab = tab;
-  syncMusicZone(!$("startup-loader").hidden || !cabinet ? "intro" : tab);
+  syncMusicZone(!$("startup-loader").hidden || !cabinet ? "intro" : state.global.credits?.mode ? "credits" : tab);
   $("chat").hidden = !cabinet || tab !== "chat";
   if ($("chat").hidden) closeChat();
   $("wheel").hidden = !cabinet || tab !== "wheel";
@@ -132,6 +146,7 @@ function renderScreen() {
 function selectTab(tab) {
   if (!state.captchaDone || !state.agreement.accepted || (tab !== "chat" && !state.gamesUnlocked)) return;
   if (activeRoundGame(state) || state.items.pending) return;
+  if (tab === "wheel" && state.activeTab !== tab) useNextVersion(state, "wheel");
   if (GAME_IDS.includes(tab)) state.support.game = tab;
   state.activeTab = tab;
   if (GAME_IDS.includes(tab) || tab === "chat") offerRecoveryCard(state.support.game);
@@ -142,6 +157,8 @@ function selectTab(tab) {
 function renderGames() {
   $("club-balance").textContent = `${state.balance} монет`;
   $("gift-number").textContent = GAME_IDS.map(id => state.digits[id] ?? "?").join(" ");
+  $("gift-number-label").textContent = isFreePlay(state) ? VIP_CHAT.cycleLabel(state.cycle) : "Номер подарка";
+  $("hub-progress").hidden = isVip(state);
   $("challenge-list").replaceChildren(...GAME_IDS.map(id => {
     const done = id in state.digits;
     const tile = button("", `challenge-tile tile-${id}`, () => selectTab(id));
@@ -169,12 +186,13 @@ function renderGames() {
   $("lost-card").hidden = state.cardActivated;
   $("open-topup").hidden = state.global.current > 1 || (state.cardActivated && !state.recoveryCards.some(card => !card.redeemed));
   $("open-adblock").hidden = !canInstallAdblock();
-  $("return-with-number").hidden = isFreePlay(state) || !giftNumber() || state.numberSent;
+  $("return-with-number").hidden = isVip(state) || !giftNumber() || state.numberSent;
 }
 
 function renderChallenge(id) {
   if (state.activeTab !== id) return;
   renderRoundNavigation();
+  renderChatBadge();
   renderRecoveryCard(id);
   renderAchievementUI(false);
   stopReelRendering();
@@ -188,7 +206,7 @@ function renderChallenge(id) {
   const play = $("challenge-play");
   const result = $("challenge-result");
   const round = state[id].round;
-  result.dataset.outcome = round?.mode === "level2" && id === "scratch" ? round.settledOutcome ?? "" :
+  result.dataset.outcome = (round?.mode === "level2" || round?.mode === "expanded") && id === "scratch" ? round.settledOutcome ?? "" :
     round?.endAt ? "" : round?.outcome ?? "";
   let previousResult = round?.result ?? "";
   if (id === "slot") {

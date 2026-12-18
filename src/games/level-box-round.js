@@ -24,6 +24,16 @@ export function newLevelBoxRound(progress, amount, now, reducedMotion) {
   else if (progress.items.owned.timeMachine) previews[randomInt([0, previews.length - 1])] = "win";
   if (multiple && progress.items.unlocked.timeMachine && !progress.items.owned.timeMachine &&
       (attempt - CONFIG.boxes.MULTI_FROM) % CONFIG.boxes.TIME_MACHINE_INTERVAL === 0) previews[0] = "timeMachine";
+  return shuffledBoxRound(previews, amount, attempt, multiple, now, reducedMotion);
+}
+
+export function vipBoxPrizes(random = Math.random) {
+  const prizes = ["real", "real", "real"];
+  if (random() < CONFIG.vip.BOX_RISK_CHANCE) prizes[Math.floor(random() * prizes.length)] = "lose";
+  return prizes;
+}
+
+export function shuffledBoxRound(previews, amount, attempt, multiple, now, reducedMotion) {
   const orders = [[0, 1, 2]];
   const swaps = randomInt([2, 3]);
   for (let i = 0; i < swaps; i++) {

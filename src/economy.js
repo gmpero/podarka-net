@@ -23,11 +23,20 @@ function debit(cost) {
   if (!canPlay(cost)) return false;
   if (state.balance === cost) forfeitBalance();
   else state.balance -= cost;
+  state.global.playStatistics.spent += cost;
   return true;
 }
 
 function credit(coins) {
-  state.balance += coins;
+  const added = Math.max(0, Math.min(coins, CONFIG.economy.MAX_BALANCE - state.balance));
+  state.balance += added;
+  return added;
+}
+
+export function creditGameWin(coins) {
+  const paid = credit(coins);
+  state.global.playStatistics.paid += paid;
+  return paid;
 }
 
 export function replacePayout(previous, next) {

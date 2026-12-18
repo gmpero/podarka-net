@@ -1,6 +1,6 @@
 
 import { recordEvent } from "./achievements.js";
-import { chooseStoryReply, initChatEvents, markChatRead, storyChoices, storyInProgress, storySupportIsTyping, supportReplyDelay } from "./chat-events.js";
+import { chooseStoryReply, initChatEvents, markChatRead, pendingStoryNumber, sendStoryNumber, storyChoices, storyInProgress, storyIsAdvancing, storySupportIsTyping, supportReplyDelay } from "./chat-events.js";
 import { CHAT_TEXT, SUPPORT_STAFF, SUPPORT_GRANTS } from "./content/chat.js";
 import { SCRITCHY_AD } from "./content/valera-ads.js";
 import { MATH_AD } from "./content/level-wheel.js";
@@ -8,7 +8,7 @@ import { CONFIG } from "../game.config.js";
 import { CONTENT, WELCOME_HINT, RECOVERY_HINT } from "./content.js";
 import { $, button } from "./dom.js";
 import { renderScreen, selectTab } from "./navigation-hooks.js";
-import { state, save } from "./state.js";
+import { state, save, pendingCycleNumber, completeFreeCycle } from "./state.js";
 import { minimumCost, credit } from "./economy.js";
 import { chatScript, advanceStory } from "./story.js";
 import { activeRoundGame } from "./rules.js";
@@ -25,15 +25,17 @@ function closeChat() {
 
 function chatComposer(script) {
   const storyOrPending = state.support.pending ?? script[state.chatStep];
-  const request = storyOrPending || storyInProgress() ? null : supportRequest();
-  const current = storyOrPending ?? request;
+  const sceneActive = storyInProgress();
+  const canRequest = !sceneActive || (state.global.current > 1 && !storyIsAdvancing());
+  const request = !storyOrPending && canRequest ? supportRequest() : null;
+  const current = storyOrPending ?? (sceneActive ? null : request);
   const waiting = state.replyAt !== null || state.nextPhraseAt !== null || storySupportIsTyping();
   return { current, waiting, canSend: Boolean(current) && !waiting, request };
 }
 
 function renderSupportShortcut() {
-  const { canSend, request } = chatComposer(chatScript());
-  const hidden = Boolean(activeRoundGame(state)) || !(canSend && request);
+  const { waiting, request } = chatComposer(chatScript());
+  const hidden = Boolean(activeRoundGame(state)) || waiting || !request;
   $("wheel-help").hidden = hidden;
   $("challenge-help").hidden = hidden;
 }
@@ -116,7 +118,14 @@ function renderChat() {
       divider.textContent = CHAT_TEXT.UNREAD;
       rows.push(divider);
     }
-    rows.push(message(entry.type, entry.text, false, entry.name));
+    if (entry.type === "automated") {
+      const row = message("system", entry.text);
+      const label = document.createElement("strong");
+      label.className = "chat-speaker";
+      label.textContent = "Автоматическое сообщение";
+      row.children[0].prepend(label);
+      rows.push(row);
+    } else rows.push(message(entry.type, entry.text, false, entry.name));
   }
   const showPassword = state.storyComplete;
   for (let index = 0; index <= state.chatStep; index++) {
@@ -133,29 +142,52 @@ function renderChat() {
     rows.push(message("user", entry.userText), message("bot", entry.botReply, false, entry.speaker));
     if (entry.action === "givePassword" && showPassword) rows.push(message("bot", CONTENT.TEXTS.FINAL.replace("[PASSWORD]", () => state.password ?? ""), false, "archive"));
   }
-  const { current, waiting, canSend } = chatComposer(script);
+  const { current, waiting, canSend, request } = chatComposer(script);
+  const sceneNumber = pendingStoryNumber();
+  const cycleNumber = pendingCycleNumber();
+  const number = cycleNumber || sceneNumber || (!state.numberSent && current?.action === "sendNumber" ? current.userText : "");
   if (current && state.replyAt !== null) rows.push(message("user", current.userText), message("bot", CHAT_TEXT.TYPING, true, current.speaker));
   else if (storySupportIsTyping()) rows.push(message("bot", CHAT_TEXT.TYPING, true));
   log.replaceChildren(...rows);
   const submit = () => {
     if (canSend && revision === composerRevision) sendMessage();
   };
-  const phrase = button(canSend ? current.userText : "", "phrase", submit);
-  if (!canSend) phrase.setAttribute("aria-label", waiting ? CHAT_TEXT.WAIT : CHAT_TEXT.NO_PHRASE);
+  const phrase = number ? document.createElement("div") : button(canSend ? current.userText : "", "phrase", submit);
+  if (number) {
+    phrase.className = "phrase phrase-ready";
+    phrase.textContent = number;
+  } else if (!canSend) phrase.setAttribute("aria-label", waiting ? CHAT_TEXT.WAIT : CHAT_TEXT.NO_PHRASE);
   const choices = storyChoices();
   const replyToStory = index => {
     if (revision === composerRevision && chooseStoryReply(index) && state.activeTab === "chat") renderChat();
   };
-  const send = button("➤", "button green send", choices.length === 1 ? () => replyToStory(0) : submit);
+  const send = button("➤", "button green send", () => {
+    if (revision !== composerRevision) return;
+    if (cycleNumber) {
+      if (completeFreeCycle()) renderScreen();
+    } else if (sceneNumber) {
+      if (sendStoryNumber()) renderChat();
+    } else if (choices.length === 1) replyToStory(0);
+    else submit();
+  });
   send.setAttribute("aria-label", CHAT_TEXT.SEND);
   phrase.disabled = !canSend;
-  send.disabled = !canSend && choices.length !== 1;
-  const replies = choices.length ? choices.map((text, index) => button(text, "phrase", () => replyToStory(index))) : [phrase];
+  send.disabled = waiting || (!number && !canSend && choices.length !== 1);
+  const replies = choices.length ? choices.map((text, index) => {
+    const reply = button(text, "phrase", () => replyToStory(index));
+    reply.disabled = waiting;
+    return reply;
+  }) : [phrase];
   if (choices.length < 2) replies.push(send);
+  if (request && !waiting && (sceneNumber || choices.length)) {
+    replies.push(button(request.userText, "phrase composer-support", () => {
+      if (revision === composerRevision) sendSupportRequest();
+    }));
+  }
   composer.replaceChildren(...replies);
   const completed = $("chat-completed");
   completed.textContent = CHAT_TEXT.COMPLETE;
-  completed.hidden = !state.storyComplete;
+  completed.hidden = !state.storyComplete || state.global.current === 2;
   log.scrollTop = divider ? (openingUnread ? divider.offsetTop : previousScroll) : log.scrollHeight;
 }
 
@@ -163,11 +195,9 @@ function sendMessage() {
   if (state.replyAt !== null || state.nextPhraseAt !== null) return;
   const entry = chatScript()[state.chatStep];
   if (!entry) { sendSupportRequest(); return; }
-  if (state.chatStep === CONTENT.CHAT_SCRIPT_NO_JACKPOT.length) {
-    state.numberSent = true;
-  }
-
-  startReply();
+  const sendsNumber = entry.action === "sendNumber";
+  if (sendsNumber && (state.numberSent || state.activeTab !== "chat")) return;
+  startReply(sendsNumber);
 }
 
 function sendSupportRequest() {
@@ -181,9 +211,14 @@ function sendSupportRequest() {
   startReply();
 }
 
-function startReply() {
+function startReply(sendsNumber = false) {
   state.replyAt = Date.now() + supportReplyDelay();
-  save();
+  if (sendsNumber) state.numberSent = true;
+  if (!save() && sendsNumber) {
+    state.replyAt = null;
+    state.numberSent = false;
+    return;
+  }
   renderChat();
   scheduleReply();
 }

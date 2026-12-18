@@ -6,7 +6,7 @@ export function createMusicPlayer(track, transition) {
   // HTMLMediaElement limits volume to 1. Preserve the track balance without Web Audio.
   const fallbackHeadroom = Math.max(1, ...Object.values(CONFIG.music.TRACKS).map(track => track.volume));
   let zone = "intro";
-  let tempo = 1;
+  let level = 1;
   let current;
   let running = false;
   let gain;
@@ -19,16 +19,12 @@ export function createMusicPlayer(track, transition) {
 
   track.loop = true;
   track.preload = "none";
-  track.preservesPitch = true;
-
-  function applyTempo() {
-    track.defaultPlaybackRate = tempo;
-    track.playbackRate = tempo;
-  }
-
   function theme() {
     const { ZONES, TRACKS } = CONFIG.music;
     const next = TRACKS[ZONES[zone]];
+    if (level === 2 && next?.level2File && !unavailable.has(next.level2File)) {
+      return { file: next.level2File, volume: next.volume };
+    }
     return next && !unavailable.has(next.file) ? next : undefined;
   }
 
@@ -75,7 +71,7 @@ export function createMusicPlayer(track, transition) {
   }
 
   function startPlayback() {
-    if (pendingPlay || !track.paused) return;
+    if (pendingPlay || !track.paused || (!track.loop && track.ended)) return;
     setVolume(theme().volume * CONFIG.music.FADE_IN_START_FRACTION);
     const request = track.play();
     pendingPlay = request;
@@ -89,15 +85,15 @@ export function createMusicPlayer(track, transition) {
 
   function changeTrack(next) {
     stopFade();
-    if (current && !unavailable.has(current) && resumeAt === undefined) positions.set(current, track.currentTime);
+    if (current && track.loop && !unavailable.has(current) && resumeAt === undefined) positions.set(current, track.currentTime);
     track.pause();
     pendingPlay = undefined;
     current = next?.file;
     resumeAt = positions.get(current);
     setVolume(0);
     if (!next) return;
+    track.loop = next.loop !== false;
     track.src = current;
-    applyTempo();
     track.preload = "auto";
     startPlayback();
   }
@@ -146,13 +142,12 @@ export function createMusicPlayer(track, transition) {
   };
 
   return {
-    select(nextZone, nextTempo = 1) {
-      if (zone === nextZone && tempo === nextTempo) return;
+    select(nextZone, nextLevel = 1) {
+      if (zone === nextZone && level === nextLevel) return;
       const previous = theme();
       zone = nextZone;
-      tempo = nextTempo;
+      level = nextLevel;
       if (running && previous?.file !== theme()?.file) switchTheme();
-      else if (current && theme()?.file === current) applyTempo();
     },
     resume(volumeGain) {
       if (volumeGain && gain !== volumeGain) {

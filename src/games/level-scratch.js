@@ -1,7 +1,8 @@
 import { CONFIG } from "../settings.js";
 import { LEVEL_SCRATCH } from "../content/level-scratch.js";
 import { recordEvent } from "../achievements.js";
-import { credit, debit, winPayout } from "../economy.js";
+import { creditGameWin, debit, winPayout } from "../economy.js";
+import { recordRoundStatistics } from "../play-statistics.js";
 import { markAnimation, setScratching } from "../game-activity.js";
 import { findItem } from "../items.js";
 import { refreshChallenge, renderScreen } from "../navigation-hooks.js";
@@ -28,6 +29,7 @@ function finishCard(round, outcome, text) {
   round.settledOutcome = outcome;
   round.result = text;
   if (outcome === "lose") {
+    recordRoundStatistics(state.global.playStatistics, outcome);
     scratch.level2Losses = (scratch.level2Losses ?? 0) + 1;
     if (round.outcome === "jackpot" && !("scratch" in state.digits)) {
       scratch.level2PrizeAt = scratch.attempts + randomInt(CONFIG.scratch.LEVEL2_RETRY_RANGE);
@@ -53,7 +55,7 @@ export function claimLevelScratch(round) {
   if (round.outcome === "jackpot") {
     payout = winPayout(round.amount, "real");
     const paid = settleResult("scratch", "jackpot", round.amount);
-    credit(payout - paid);
+    creditGameWin(payout - paid);
     delete state.scratch.level2PrizeAt;
   } else payout = settleResult("scratch", round.outcome, round.amount);
   const digit = round.outcome === "jackpot" ? ` Цифра подарка: ${state.digits.scratch}.` : "";

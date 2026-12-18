@@ -1,6 +1,7 @@
 import { CONFIG } from "./settings.js";
 import { $ } from "./dom.js";
 import { state, save, switchLevel, finishArchive } from "./state.js";
+import { levelPickerAvailable, archiveAvailable } from "./levels.js";
 
 
 const lines = [
@@ -10,7 +11,7 @@ const lines = [
 
 export function startUnpacking(input, now = Date.now()) {
   const { current, unlocked } = state.global;
-  if (!state.storyComplete || current >= CONFIG.levels.length || unlocked.includes(current + 1) ||
+  if (!archiveAvailable(state) || current >= CONFIG.levels.length || unlocked.includes(current + 1) ||
       state.events.unpack || input.trim() === CONFIG.story.FINAL_PASSWORD || input.trim() !== state.password) return false;
   state.events.unpack = { start: now, end: now + CONFIG.archive.UNPACK_MS };
   if (save()) return true;
@@ -23,24 +24,59 @@ export function extractionStatus({ start, end }, now = Date.now()) {
   return { percent: Math.floor(ratio * 100), line: lines[Math.min(lines.length - 1, Math.floor(ratio * lines.length))] };
 }
 
+function visibleArea() {
+  const viewport = globalThis.visualViewport;
+  return {
+    height: viewport?.height ?? globalThis.innerHeight,
+    width: viewport?.width ?? globalThis.innerWidth,
+    top: viewport?.offsetTop ?? 0,
+  };
+}
+
+function keyboardClosed(beforeFocus, afterBlur) {
+  const keyboardWasVisible = beforeFocus.height - afterBlur.height > 32;
+  if (!keyboardWasVisible && !globalThis.matchMedia?.("(pointer: coarse)").matches) return;
+  return new Promise(resolve => {
+    const started = performance.now();
+    let unchangedSince = started;
+    let previous = afterBlur;
+    function check() {
+      const current = visibleArea();
+      const now = performance.now();
+      if (Math.abs(current.height - previous.height) > 1 || Math.abs(current.top - previous.top) > 1 ||
+          Math.abs(current.width - previous.width) > 1) {
+        unchangedSince = now;
+        previous = current;
+      }
+      const restored = current.height >= beforeFocus.height - 24 || Math.abs(current.width - beforeFocus.width) > 24;
+      const settled = now - unchangedSince >= 120;
+      if (now - started >= 950 || (restored && settled && now - started >= (keyboardWasVisible ? 0 : 400))) resolve();
+      else setTimeout(check, 40);
+    }
+    check();
+  });
+}
+
 export function initArchive(render, showLevelLoading, headerBlocked = () => false) {
   const disk = $("usb-dialog"), form = $("zip-form"), code = $("zip-code");
   const picker = $("level-picker");
   let timer;
   let transitioning = false;
+  let awaitingKeyboard = false;
+  let passwordViewport;
   function fit() {
     if (!disk.open) return;
-    const viewport = globalThis.visualViewport;
-    const height = viewport?.height ?? globalThis.innerHeight;
+    const { height, top } = visibleArea();
     disk.style.setProperty("--disk-height", height + "px");
-    disk.style.setProperty("--disk-top", ((viewport?.offsetTop ?? 0) + height / 2) + "px");
+    disk.style.setProperty("--disk-top", (top + height / 2) + "px");
   }
   globalThis.visualViewport?.addEventListener("resize", fit);
   globalThis.visualViewport?.addEventListener("scroll", fit);
   globalThis.addEventListener?.("resize", fit);
 
   function show(panel) {
-    $("disk-title").textContent = { files:"Съёмный диск (E:)", password:"Ввод пароля", unpack:"Распаковка Подарок.zip" }[panel];
+    const diskName = state.global.current === 3 ? "Золотая флешка (E:)" : "Съёмный диск (E:)";
+    $("disk-title").textContent = { files: diskName, password:"Ввод пароля", unpack:"Распаковка Подарок.zip" }[panel];
     $("disk-files").hidden = panel !== "files";
     form.hidden = panel !== "password";
     $("extract").hidden = panel !== "unpack";
@@ -49,7 +85,10 @@ export function initArchive(render, showLevelLoading, headerBlocked = () => fals
     code.value = "";
     if (!disk.open) disk.showModal();
     fit();
-    if (panel === "password") code.focus({ preventScroll: true });
+    if (panel === "password") {
+      passwordViewport = visibleArea();
+      code.focus({ preventScroll: true });
+    }
     if (panel === "files") $("zip-file").focus();
   }
 
@@ -127,12 +166,12 @@ export function initArchive(render, showLevelLoading, headerBlocked = () => fals
     tick();
   }
   function closePanel() {
-    if (transitioning || $("disk-close").disabled) return;
+    if (transitioning || awaitingKeyboard || $("disk-close").disabled) return;
     if (!form.hidden) show("files");
     else disk.close();
   }
   $("usb-drive").addEventListener("click", () => {
-    if (!state.storyComplete || state.global.current >= CONFIG.levels.length) return;
+    if (!archiveAvailable(state)) return;
     state.events.diskFound = true;
     save();
     if (state.events.unpack) resume();
@@ -148,27 +187,38 @@ export function initArchive(render, showLevelLoading, headerBlocked = () => fals
   $("zip-cancel").addEventListener("click", closePanel);
   disk.addEventListener("cancel", event => { event.preventDefault(); closePanel(); });
   code.addEventListener("input", () => { $("zip-error").textContent = ""; });
-  form.addEventListener("submit", event => {
+  form.addEventListener("submit", async event => {
     event.preventDefault();
-    if (form.hidden || state.events.unpack) return;
-    if (!startUnpacking(code.value)) {
-      $("zip-error").textContent = code.value.trim() === state.password ? "Не удалось сохранить прогресс." : "Неверный пароль.";
+    if (form.hidden || awaitingKeyboard || state.events.unpack) return;
+    const password = code.value.trim();
+    if (password !== state.password || password === CONFIG.story.FINAL_PASSWORD) {
+      $("zip-error").textContent = "Неверный пароль.";
       code.focus();
       code.select();
       return;
     }
+    awaitingKeyboard = true;
+    const viewport = visibleArea();
     code.blur();
+    await keyboardClosed(passwordViewport, viewport);
+    awaitingKeyboard = false;
+    if (!startUnpacking(password)) {
+      $("zip-error").textContent = "Не удалось сохранить прогресс.";
+      code.focus();
+      code.select();
+      return;
+    }
     resume();
   });
   $("extract-retry").addEventListener("click", resume);
   $("level-title").addEventListener("click", () => {
     if (headerBlocked()) return;
     if (state.global.current > 1) go(state.global.current - 1);
-    else if (state.global.unlocked.length > 1) picker.open = !picker.open;
+    else if (levelPickerAvailable(state)) picker.open = !picker.open;
   });
   $("level-options").addEventListener("click", event => {
     const option = event.target.closest("button[data-level]");
-    if (option && !headerBlocked()) go(Number(option.dataset.level));
+    if (option && levelPickerAvailable(state) && !headerBlocked()) go(Number(option.dataset.level));
   });
   picker.addEventListener("keydown", event => {
     if (event.key === "Escape") picker.open = false;

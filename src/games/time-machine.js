@@ -4,6 +4,7 @@ import { ITEMS } from "../content/items.js";
 import { TIME_MACHINE_LINES } from "../content/armored-valera.js";
 import { $, button } from "../dom.js";
 import { replacePayout, winPayout } from "../economy.js";
+import { recordRoundStatistics } from "../play-statistics.js";
 import { symbolIcon, symbolName } from "../game-ui.js";
 import { markAnimation } from "../game-activity.js";
 import { hasItem } from "../items.js";
@@ -13,7 +14,9 @@ import { randomInt } from "../random.js";
 import { activeRoundGame, isArmoredSlot } from "../rules.js";
 import { state, save } from "../state.js";
 import { celebrateJackpot } from "../victory.js";
-import { isFreePlay } from "../game-variants.js";
+import { isFreePlay, isVip } from "../game-variants.js";
+import { rescheduleCycleJackpot } from "../cycle-rules.js";
+import { VIP_CHAT } from "../content/vip.js";
 import { recordEvent } from "../achievements.js";
 
 const REEL_STRIP = ["jackpot", ...Object.keys(SLOT_SYMBOLS)];
@@ -32,6 +35,7 @@ export function armoredNearMiss(attempt) {
 
 function available(round) {
   return isArmoredSlot(state) && state.activeTab === "slot" && hasItem(state, "timeMachine") &&
+    !(isFreePlay(state) && ["real", "jackpot"].includes(round?.outcome)) &&
     round?.symbols?.length === 3 && !round.rewindUsed && !round.rewind && !state.items.pending && !activeRoundGame(state);
 }
 
@@ -57,7 +61,8 @@ export function rewindReel(index) {
   state.slot.timeMachineUsed = true;
   round.rewindSelecting = false;
   round.rewindUsed = true;
-  round.rewind = { index, symbol: REEL_STRIP[(position + REEL_STRIP.length - 1) % REEL_STRIP.length], endAt: Date.now() + duration, first };
+  const symbol = isVip(state) ? "jackpot" : REEL_STRIP[(position + REEL_STRIP.length - 1) % REEL_STRIP.length];
+  round.rewind = { index, symbol, endAt: Date.now() + duration, first };
   save();
   if (duration) {
     markAnimation(duration);
@@ -69,16 +74,33 @@ export function rewindReel(index) {
 
 function settleRewind(round) {
   const { index, symbol } = round.rewind;
+  if (isVip(state)) {
+    round.symbols[index] = symbol;
+    delete round.rewind;
+    round.result = VIP_CHAT.rewind;
+    save();
+    renderScreen();
+    return;
+  }
   const previous = round.paid ?? (["win", "real"].includes(round.outcome) ? winPayout(round.amount, round.outcome) : 0);
   round.symbols[index] = symbol;
   const matching = round.symbols.every(value => value === symbol);
   const jackpot = matching && symbol === "jackpot";
+  if (jackpot && isFreePlay(state)) rescheduleCycleJackpot(state, "slot", state.slot.attempts);
   const story = jackpot && !("slot" in state.digits);
   const win = matching && symbol !== "bomb" && !jackpot;
-  const payout = story ? winPayout(round.amount, "real") : jackpot ? round.amount : win ? winPayout(round.amount) : 0;
+  const payout = story || jackpot && isFreePlay(state) ? winPayout(round.amount, "real") : jackpot ? round.amount : win ? winPayout(round.amount) : 0;
+  const before = state.balance;
   replacePayout(previous, payout);
+  const recorded = round.statisticsPaid;
+  const statistics = state.global.playStatistics;
+  if (recorded !== undefined) recordRoundStatistics(statistics, round.statisticsOutcome ?? round.outcome, recorded, -1);
   round.paid = payout;
   round.outcome = story ? "jackpot" : jackpot ? "real" : win ? "win" : "lose";
+  round.statisticsPaid = payout > round.amount
+    ? Math.max(0, Math.min(payout, (recorded ?? 0) + state.balance - before)) : 0;
+  round.statisticsOutcome = jackpot && payout === round.amount ? "jackpotReturn" : round.outcome;
+  recordRoundStatistics(statistics, round.statisticsOutcome, round.statisticsPaid);
   delete round.rewind;
   if (story) round.result = `Валера: ${TIME_MACHINE_LINES.story} ${awardDigit("slot")} +${payout} монет.`;
   else if (jackpot) round.result = `Валера: ${TIME_MACHINE_LINES.repeat} Ставка возвращена.`;
@@ -126,7 +148,7 @@ export function timeMachineLine(round, introPending) {
   if (!isArmoredSlot(state) || !hasItem(state, "timeMachine") || introPending) return "";
   if (round?.rewind) return round.rewind.first ? "Валера: " + TIME_MACHINE_LINES.first : TIME_MACHINE_LINES.rewinding;
   if (round?.rewindSelecting) return TIME_MACHINE_LINES.select;
-  if (isFreePlay(state) || !$("startup-loader").hidden || round?.endAt) return "";
+  if (isFreePlay(state) || isVip(state) || !$("startup-loader").hidden || round?.endAt) return "";
   if (!state.slot.timeMachineGreeted) {
     state.slot.timeMachineGreeted = true;
     greetingState = state.slot;

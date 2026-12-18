@@ -4,6 +4,7 @@ import { state } from "./state.js";
 import { $ } from "./dom.js";
 import { activeRoundGame } from "./rules.js";
 import { ITEMS } from "./content/items.js";
+import { isVip } from "./game-variants.js";
 
 function renderRoundNavigation() {
   const disabled = String(Boolean(activeRoundGame(state)));
@@ -27,6 +28,11 @@ function symbolName(symbol) {
 }
 
 function renderAttempts(element, id, count) {
+  if (isVip(state)) {
+    element.textContent = String(count);
+    element.setAttribute("aria-label", `Попыток: ${count}`);
+    return;
+  }
   const won = id in state.digits;
   element.textContent = `${count} / ${won ? "🎉" : "?"}`;
   element.setAttribute("aria-label", `Попыток: ${count}. ${won ? "Цифра получена." : "Цифра ещё не получена."}`);

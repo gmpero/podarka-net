@@ -5,16 +5,21 @@ function requireValue(condition, path) {
 }
 
 export function validateConfig(config) {
-  requireValue(Array.isArray(config.levels) && config.levels.length === 3 &&
-    [1, 2, "mixed"].every((version, i) => config.levels[i]?.version === version &&
+  requireValue(Array.isArray(config.levels) && config.levels.length === 4 &&
+    [1, 2, "mixed", "vip"].every((version, i) => config.levels[i]?.version === version &&
       typeof config.levels[i].title === "string" && config.levels[i].title.trim() &&
       Number.isSafeInteger(config.levels[i].openingCoins) && config.levels[i].openingCoins >= 0), "levels");
   requireValue(/^\d{4}$/.test(config.story?.FINAL_PASSWORD) && typeof config.story.FINAL_PASSWORD === "string", "story.FINAL_PASSWORD");
+  requireValue(["SCROLL_MS", "STATS_VIEWPORT_MS", "EXIT_AFTER_MS", "MANUAL_PAUSE_MS", "SAVE_INTERVAL_MS"]
+    .every(key => Number.isSafeInteger(config.credits?.[key]) && config.credits[key] > 0) &&
+    config.credits.EXIT_AFTER_MS <= config.credits.SCROLL_MS, "credits");
   const values = {
     storage: "STORAGE_KEY SOUND_KEY FORMAT_VERSION",
     archive: "UNPACK_MS ZOOM_MS",
     captcha: "CAPTCHA_SEEDS CAPTCHA_MIN_LENGTH CAPTCHA_MAX_LENGTH CAPTCHA_DIGIT_SUM",
-    economy: "START_BALANCE MIN_STAKE MID_STAKE WIN_MULTIPLIER SUPPORT_COINS",
+    economy: "START_BALANCE MIN_STAKE MID_STAKE WIN_MULTIPLIER SUPPORT_COINS MAX_BALANCE",
+    cycles: "VIP_AFTER_NUMBERS JACKPOT_INTERVAL WIN_CHANCE VARIANT_SWITCH_CHANCE",
+    vip: "WHEEL_WIN_CHANCE BOX_RISK_CHANCE SCRATCH_WIN_CHANCE",
     cards: "WELCOME_COUNT CARD_PIN CARD_COINS LIMIT SPAWN_ON_LOW_BALANCE COINS PIN_RANGE RECOVERY_COINS FLIP_MS PULSE_MS",
     progression: "PRIZE_ATTEMPTS POST_PRIZE_WIN_CHANCE NEAR_MISS_FIRST NEAR_MISS_INTERVALS REMINDER_EVERY VICTORY_MS WIN_MS REAL_JACKPOT_CHANCE REAL_JACKPOT_MULTIPLIER",
     wheel: "SPIN_DURATION_MS WIN_CHANCE_MIN WIN_CHANCE_MID WIN_CHANCE_ALL BONUS_CHANCE_MIN BONUS_COINS WHEEL_TURNS WHEEL_SECTORS NEAR_MISS_ANGLE NEAR_MISS_OFFSET",
@@ -28,7 +33,7 @@ export function validateConfig(config) {
     achievements: "SUPPORT_GRANTS GAME_ATTEMPTS ARMORED_HITS BALANCE_TARGET TOAST_MS",
     loader: "PHRASE_MS WORKER_WAIT_MS PREVIEW_MS FIRST_VISIT_MS ARCHIVE_REVISIT_MS SLOW_MS PARALLEL_IMAGES SEEN_KEY",
     audio: "SLOT_VOLUME SCRATCH_VOLUME GIFT_VOLUME VICTORY_VOLUME WHEEL_RECORDING_SECONDS SLOT_RECORDING_SECONDS",
-    music: "FADE_MS FADE_IN_MS FADE_IN_START_FRACTION TRANSITION_MS ZONES TRACKS SECOND_LEVEL_RATE",
+    music: "FADE_MS FADE_IN_MS FADE_IN_START_FRACTION TRANSITION_MS ZONES TRACKS",
     visuals: "STARTUP_SPIN_MS WHEEL_BOUNCE_MS STAKE_TRANSITION_MS SLOT_ROLLING_MS BOX_OPEN_MS BOX_GLOW_MS BOX_GLOW_DELAY_MS BOX_PRIZE_MS BOX_PRIZE_DELAY_MS",
     cache: "PREFIX VERSION"
   };
@@ -48,8 +53,13 @@ export function validateConfig(config) {
   }
 
   const { storage, archive, captcha, economy, cards, progression, wheel, slot, boxes, scratch, loader, cache, audio } = config;
+  requireValue(integer(economy.MAX_BALANCE) && economy.START_BALANCE <= economy.MAX_BALANCE && economy.MID_STAKE <= economy.MAX_BALANCE, "economy.MAX_BALANCE");
+  requireValue(integer(config.cycles.VIP_AFTER_NUMBERS) && config.cycles.VIP_AFTER_NUMBERS < 1000 &&
+    range(config.cycles.JACKPOT_INTERVAL), "cycles");
+  requireValue(unit(scratch.GOLD_CHANCE) && unit(scratch.STRIPS_CHANCE) &&
+    scratch.GOLD_CHANCE + scratch.STRIPS_CHANCE <= 1 && unit(scratch.STRIPS_BOMB_CHANCE) &&
+    integer(scratch.GOLD_MULTIPLIER) && integer(scratch.STRIPS_MULTIPLIER), "scratch.expansion tickets");
   requireValue(archive.UNPACK_MS >= 8000 && archive.UNPACK_MS <= 12000 && archive.ZOOM_MS > 0, 'archive');
-  requireValue(config.music.SECOND_LEVEL_RATE >= .5 && config.music.SECOND_LEVEL_RATE <= 1, "music.SECOND_LEVEL_RATE");
   requireValue(integer(boxes.MULTI_FROM, 2) && integer(boxes.TIME_MACHINE_INTERVAL) &&
     integer(boxes.REPEAT_JACKPOT_INTERVAL), "boxes.level2");
   requireValue(range(scratch.LEVEL2_PRIZE_RANGE) && range(scratch.LEVEL2_RETRY_RANGE) &&
@@ -135,10 +145,11 @@ export function validateConfig(config) {
   requireValue(integer(loader.PARALLEL_IMAGES) && loader.PHRASE_MS > 0, "loader");
   requireValue(Number.isFinite(audio.WHEEL_RECORDING_SECONDS) && audio.WHEEL_RECORDING_SECONDS > 0, "audio.WHEEL_RECORDING_SECONDS");
   requireValue(Number.isFinite(audio.SLOT_RECORDING_SECONDS) && audio.SLOT_RECORDING_SECONDS > 0, "audio.SLOT_RECORDING_SECONDS");
-  const musicTrack = track => typeof track?.file === "string" &&
-    /^assets\/audio\/music\/[a-z\d_-]+\.(wav|mp3)$/.test(track.file) && Number.isFinite(track.volume) && track.volume >= 0;
+  const musicFile = file => typeof file === "string" && /^assets\/audio\/music\/[a-z\d_-]+\.(wav|mp3)$/.test(file);
+  const musicTrack = track => musicFile(track?.file) && (track.loop === false || musicFile(track.level2File)) &&
+    Number.isFinite(track.volume) && track.volume >= 0;
   const { ZONES, TRACKS } = config.music;
   requireValue(Object.values(TRACKS).every(musicTrack) &&
-    ["intro", "chat", "games", "slot", "wheel", "boxes", "scratch"].every(zone =>
+    ["intro", "chat", "games", "slot", "wheel", "boxes", "scratch", "credits"].every(zone =>
       Object.hasOwn(ZONES, zone) && (ZONES[zone] === null || Object.hasOwn(TRACKS, ZONES[zone]))), "music tracks");
 }

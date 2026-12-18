@@ -112,7 +112,7 @@ function playSlotSound() {
 }
 
 export function syncMusicZone(zone, level = state.global.current) {
-  music.select(zone, level === 2 ? CONFIG.music.SECOND_LEVEL_RATE : 1);
+  music.select(zone, level);
 }
 
 function startAudio() {

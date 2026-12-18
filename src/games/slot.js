@@ -10,7 +10,7 @@ import { pick } from "../random.js";
 import { renderScreen, refreshChallenge } from "../navigation-hooks.js";
 import { state, save } from "../state.js";
 import { isArmoredSlot, slotOutcome } from "../rules.js";
-import { stakes, canPlay, debit, forfeitBalance, winPayout } from "../economy.js";
+import { stakes, canPlay, debit, forfeitBalance } from "../economy.js";
 import { challengeResultLine, takeNearMiss } from "../progression.js";
 import { playSlotSound, stopGameSound, slotSound, playEffect } from "../audio.js";
 import { victoryActive } from "../victory.js";
@@ -22,7 +22,8 @@ import { ADBLOCK_TEXT } from "../content/adblock.js";
 import { ARMORED_CABINET_IMAGE } from "../content/armored-valera.js";
 import { armoredIntroPending, armoredPresentation, stopArmoredIntro, strikeArmoredValera, updateArmoredIntro } from "./armored-valera.js";
 import { armoredNearMiss, cancelRewind, clearTimeMachineGreeting, renderTimeMachineReel, resumeRewind, timeMachineControl, timeMachineLine } from "./time-machine.js";
-import { isFreePlay } from "../game-variants.js";
+import { isFreePlay, isVip } from "../game-variants.js";
+import { cycleOutcome, finishCycleRound, rescheduleCycleJackpot, useNextVersion } from "../cycle-rules.js";
 
 let challengeTimeout;
 let slotAnimation;
@@ -44,7 +45,7 @@ function renderSlot(play, round) {
   const cabinet = document.createElement("div");
   cabinet.className = "slot-cabinet";
   const hits = armored ? 0 : currentStrikes();
-  const destroyed = hits >= CONFIG.slot.DAMAGE_HITS[2];
+  const destroyed = !isFreePlay(state) && hits >= CONFIG.slot.DAMAGE_HITS[2];
   const defense = armored ? null : state.slot.adDefense;
   const locked = Boolean(defense?.active);
   const spinLocked = locked || Boolean(defense?.installed) ||
@@ -169,28 +170,32 @@ function renderSlot(play, round) {
 }
 
 function spinSlot() {
-  const armored = isArmoredSlot(state);
+  let armored = isArmoredSlot(state);
+  const cycle = isFreePlay(state);
+  const vip = isVip(state);
   const defense = armored ? null : state.slot.adDefense;
-  if (defense?.active || defense?.installed || (!armored && currentStrikes() >= CONFIG.slot.DAMAGE_HITS[2]) ||
-      (armored && (!state.slot.armored || armoredIntroPending() || state.slot.round?.rewind || state.slot.round?.rewindSelecting)) ||
+  if (defense?.active || defense?.installed || (!cycle && !armored && currentStrikes() >= CONFIG.slot.DAMAGE_HITS[2]) ||
+      (armored && ((!cycle && !vip && !state.slot.armored) || armoredIntroPending() || state.slot.round?.rewind || state.slot.round?.rewindSelecting)) ||
       state.slot.round?.endAt) return;
   const option = stakes.find(stake => stake.id === state.slot.stake);
   const amount = option.amount();
   if (!debit(amount)) return;
+  if (useNextVersion(state, "slot")) armored = isArmoredSlot(state);
   hitLine = "";
   if (armored) {
     clearTimeMachineGreeting();
-    state.slot.armored.lastHitLine = null;
+    if (state.slot.armored) state.slot.armored.lastHitLine = null;
   }
   const attempt = ++state.slot.attempts;
-  const armorSymbols = armored ? armoredNearMiss(attempt) : null;
-  const outcome = armorSymbols ? "lose" : slotOutcome(state, attempt, option.id);
+  const planned = vip ? "real" : cycle ? cycleOutcome(state, "slot", attempt) : null;
+  const armorSymbols = armored && (!planned || planned === "lose") ? armoredNearMiss(attempt) : null;
+  const outcome = planned ?? (armorSymbols ? "lose" : slotOutcome(state, attempt, option.id));
   const nearMiss = armored ? Boolean(armorSymbols) : takeNearMiss("slot", attempt, outcome);
   state.slot.round = {
     amount, outcome, nearMiss, endAt: Date.now() + (nearMiss ? CONFIG.slot.NEAR_MISS_MS : CONFIG.slot.SPIN_MS),
     symbols: armorSymbols ?? (nearMiss ? ["jackpot", "jackpot", pick(SLOT_REEL_SYMBOLS)] : outcome === "lose"
       ? [pick(SLOT_REEL_SYMBOLS), pick(SLOT_REEL_SYMBOLS), pick(SLOT_REEL_SYMBOLS)]
-      : Array(3).fill((outcome === "jackpot" || outcome === "real") ? "jackpot" : pick(SLOT_WIN_SYMBOLS)))
+      : Array(3).fill(outcome === "jackpot" || outcome === "real" ? "jackpot" : pick(SLOT_WIN_SYMBOLS)))
   };
   const symbols = state.slot.round.symbols;
   if (nearMiss && !armored) {
@@ -225,11 +230,12 @@ function resumeChallengeAnimation() {
     if (state.slot.round !== round || !round.endAt) return;
     clearInterval(slotAnimation);
     stopGameSound(slotSound);
-    const line = challengeResultLine("slot", round.outcome, state.slot.attempts, round.outcome === "real" || round.outcome === "win" ? winPayout(round.amount, round.outcome) : 0);
-    round.result = "Валера: " + line;
     delete round.endAt;
     const paid = settleResult("slot", round.outcome, round.amount);
+    round.statisticsPaid = paid;
+    round.result = "Валера: " + challengeResultLine("slot", round.outcome, state.slot.attempts, paid);
     if (isArmoredSlot(state)) round.paid = paid;
+    finishCycleRound(state, "slot", state.slot.attempts, round.outcome);
     recordEvent("attempt", "slot");
     offerRecoveryCard("slot");
     save();
@@ -252,6 +258,7 @@ function strikeSlot() {
   if (defense?.active) return;
   const total = CONFIG.slot.DAMAGE_HITS[2];
   strikes = currentStrikes() + 1;
+  state.global.playStatistics.hits++;
   const phrase = VALERA_HITS[Math.floor((strikes - 1) * (VALERA_HITS.length - 1) / (total - 1))];
   hitLine = "Валера: " + (strikes === CONFIG.valeraAds.WARNING_HIT ? WARNING : phrase);
   if (defense) defense.strikes = strikes < total ? strikes : null;
@@ -263,6 +270,18 @@ function strikeSlot() {
   playEffect(strikes >= total ? "valera-break" : "hit");
   markAnimation(CONFIG.slot.SHAKE_MS);
   if (strikes >= total) {
+    if (isFreePlay(state)) {
+      strikes = 0;
+      if (!("slot" in state.digits)) {
+        settleResult("slot", "jackpot", 0);
+        state.global.playStatistics.jackpots++;
+        rescheduleCycleJackpot(state, "slot", state.slot.attempts);
+        hitLine += " Джекпот! " + challengeResultLine("slot", "jackpot", state.slot.attempts);
+      }
+      save();
+      refreshChallenge("slot");
+      return;
+    }
     state.hammer.held = false;
     state.hammer.used = true;
     recordEvent("hammer");

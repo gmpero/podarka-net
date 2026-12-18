@@ -8,9 +8,11 @@ export const CONFIG = {
   levels: [
     { title: "Подарка.нет", version: 1, openingCoins: 0 },
     { title: "Подарка.нет²", version: 2, openingCoins: 1000 },
-    { title: "Подарка.нет³", version: "mixed", openingCoins: 3000 }
+    { title: "Подарка.нет³", version: "mixed", openingCoins: 3000 },
+    { title: "Подарка.нет VIP", version: "vip", openingCoins: 0 }
   ],
   story: { FINAL_PASSWORD: "0315" },
+  credits: { SCROLL_MS: 30000, STATS_VIEWPORT_MS: 12000, EXIT_AFTER_MS: 10000, MANUAL_PAUSE_MS: 3000, SAVE_INTERVAL_MS: 1000 },
   archive: {
     UNPACK_MS: 10000,
     ZOOM_MS: 850,
@@ -29,6 +31,18 @@ export const CONFIG = {
     WIN_MULTIPLIER: 1.5,
     SUPPORT_COINS: 1000,
     START_BALANCE: 0,
+    MAX_BALANCE: 100000,
+  },
+  cycles: {
+    VIP_AFTER_NUMBERS: 3,
+    JACKPOT_INTERVAL: [3, 8],
+    WIN_CHANCE: 0.5,
+    VARIANT_SWITCH_CHANCE: 0.5,
+  },
+  vip: {
+    WHEEL_WIN_CHANCE: 0.99,
+    BOX_RISK_CHANCE: 0.03,
+    SCRATCH_WIN_CHANCE: 0.99,
   },
   // Номиналы, лимит карт, диапазон PIN и длительность анимаций в мс.
   cards: {
@@ -123,6 +137,11 @@ export const CONFIG = {
   },
   // Цена в монетах, вероятность и доля стирания от 0 до 1, длительности в мс.
   scratch: {
+    GOLD_CHANCE: 0.05,
+    STRIPS_CHANCE: 0.25,
+    GOLD_MULTIPLIER: 2,
+    STRIPS_MULTIPLIER: 2,
+    STRIPS_BOMB_CHANCE: 0.5,
     SCRATCH_COST: 100,
     LEVEL2_PRIZE_RANGE: [15, 20],
     LEVEL2_RETRY_RANGE: [3, 5],
@@ -186,7 +205,7 @@ export const CONFIG = {
     ACTIVE_TICK_MS: 1000,
   },
   // Пороги достижений и время уведомления.
-  achievements: { SUPPORT_GRANTS: 6, GAME_ATTEMPTS: 100, ARMORED_HITS: 100, BALANCE_TARGET: 10000, TOAST_MS: 4000 },
+  achievements: { SUPPORT_GRANTS: 6, GAME_ATTEMPTS: 100, ARMORED_HITS: 100, BALANCE_TARGET: 100000, TOAST_MS: 4000 },
   // Громкость от 0 до 1. Длительность записи в секундах.
   audio: {
     SLOT_VOLUME: 0.6,
@@ -209,7 +228,6 @@ export const CONFIG = {
   },
   // Музыка по зонам, коэффициенты выравнивают громкость треков.
   music: {
-    SECOND_LEVEL_RATE: 0.74,
     FADE_MS: 300,
     FADE_IN_MS: 1200,
     FADE_IN_START_FRACTION: 0.2,
@@ -222,13 +240,15 @@ export const CONFIG = {
       wheel: "wheel",
       boxes: "boxes",
       scratch: "scratch",
+      credits: "credits",
     },
     TRACKS: {
-      waiting: { file: "assets/audio/music/waiting-loop.mp3", volume: 1.067 },
-      valera: { file: "assets/audio/music/valera-loop.mp3", volume: 0.811 },
-      wheel: { file: "assets/audio/music/wheel-of-fortune-loop.mp3", volume: 0.65 },
-      boxes: { file: "assets/audio/music/gift-boxes-loop.mp3", volume: 2.854 },
-      scratch: { file: "assets/audio/music/scratch-cards-loop.mp3", volume: 1.292 },
+      waiting: { file: "assets/audio/music/waiting-loop.mp3", level2File: "assets/audio/music/waiting-loop-level2.mp3", volume: 1.067 },
+      valera: { file: "assets/audio/music/valera-loop.mp3", level2File: "assets/audio/music/valera-loop-level2.mp3", volume: 0.811 },
+      wheel: { file: "assets/audio/music/wheel-of-fortune-loop.mp3", level2File: "assets/audio/music/wheel-of-fortune-loop-level2.mp3", volume: 0.65 },
+      boxes: { file: "assets/audio/music/gift-boxes-loop.mp3", level2File: "assets/audio/music/gift-boxes-loop-level2.mp3", volume: 2.854 },
+      scratch: { file: "assets/audio/music/scratch-cards-loop.mp3", level2File: "assets/audio/music/scratch-cards-loop-level2.mp3", volume: 1.292 },
+      credits: { file: "assets/audio/music/credits-the-climb.mp3", volume: 1, loop: false },
     },
   },
   // Длительности и задержки CSS-анимаций в мс, целые числа от 0.

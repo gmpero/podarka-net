@@ -1,4 +1,5 @@
 import { LEVEL_WHEEL } from "../content/level-wheel.js";
+import { CONFIG } from "../settings.js";
 import { $ } from "../dom.js";
 import { symbolIcon } from "../game-ui.js";
 import { hasItem } from "../items.js";
@@ -6,7 +7,7 @@ import { clampWheelWidth, LEVEL_WHEEL_MIN, LEVEL_WHEEL_START, levelWheelSectors,
 import { activeRoundGame } from "../rules.js";
 import { state, save } from "../state.js";
 import { fullTurn } from "../wheel-geometry.js";
-import { usesLevelTwo } from "../game-variants.js";
+import { isVip, usesLevelTwo } from "../game-variants.js";
 import { recordEvent, renderAchievementUI } from "../achievements.js";
 
 let owner;
@@ -18,11 +19,16 @@ export function isCompassWheel() {
   return usesLevelTwo(state, "wheel");
 }
 
+function minimumWidth() {
+  return isVip(state) ? fullTurn * CONFIG.vip.WHEEL_WIN_CHANCE : LEVEL_WHEEL_MIN;
+}
+
 function syncVisit() {
   if (owner === state) return;
   leaveCompassWheel();
   owner = state;
-  if (isCompassWheel() && Number.isFinite(state.pendingSpin?.sectorWidth)) width = clampWheelWidth(state.pendingSpin.sectorWidth);
+  const saved = state.pendingSpin?.sectorWidth ?? (isVip(state) ? state.vipSectorWidth : undefined);
+  width = Number.isFinite(saved) ? clampWheelWidth(saved, minimumWidth()) : minimumWidth();
 }
 
 export function leaveCompassWheel() {
@@ -62,7 +68,8 @@ function markReaction(id) {
 
 function changeWidth(next) {
   const previous = width;
-  width = clampWheelWidth(next);
+  width = clampWheelWidth(next, minimumWidth());
+  if (isVip(state)) state.vipSectorWidth = width;
   if (width > previous) markReaction("compassExpanded");
   if (width >= 180) markReaction("compassHalf");
   if (width === fullTurn && previous !== fullTurn) {
@@ -81,14 +88,18 @@ export function renderCompassWheel() {
   const disk = $("disk");
   const face = $("level-wheel-face");
   const handle = $("wheel-sector-handle");
+  const reset = $("vip-compass-reset");
   const level2 = isCompassWheel();
   disk.dataset.compassWheel = String(level2);
   face.hidden = !level2;
   handle.hidden = !level2 || !hasItem(state, "compass") || Boolean(state.pendingSpin);
+  reset.hidden = !isVip(state) || !hasItem(state, "compass");
+  reset.disabled = Boolean(gesture || activeRoundGame(state));
   if (!level2) return;
   const visibleWidth = state.pendingSpin?.sectorWidth ?? width;
-  const sectors = levelWheelSectors(visibleWidth);
-  if (!face.children.length) {
+  const sectors = levelWheelSectors(visibleWidth, isVip(state) ? 2 : undefined);
+  if (face.children.length !== sectors.length) {
+    face.replaceChildren();
     face.append(...sectors.map((sector, index) => {
       const icon = symbolIcon(index === 0 ? "jackpot" : "lose");
       icon.alt = "";
@@ -120,6 +131,21 @@ export function initCompassWheel(render) {
   const handle = $("wheel-sector-handle");
   const stage = $("wheel-stage");
   const canAdjust = () => isCompassWheel() && state.activeTab === "wheel" && hasItem(state, "compass") && !activeRoundGame(state);
+  $("vip-compass-reset").addEventListener("click", () => {
+    if (!isVip(state) || gesture || !canAdjust()) return;
+    syncVisit();
+    const minimum = minimumWidth();
+    if (width === minimum) return;
+    const previous = state.vipSectorWidth;
+    state.vipSectorWidth = minimum;
+    if (!save()) {
+      state.vipSectorWidth = previous;
+      return;
+    }
+    width = minimum;
+    clearCompassReaction();
+    render();
+  });
   const pointer = event => {
     const bounds = stage.getBoundingClientRect();
     return {
@@ -153,7 +179,7 @@ export function initCompassWheel(render) {
   const finish = event => {
     if (gesture?.id !== event.pointerId) return;
     gesture = undefined;
-    changeWidth(roundWheelWidth(width));
+    if (!isVip(state)) changeWidth(roundWheelWidth(width));
     if (handle.hasPointerCapture?.(event.pointerId)) handle.releasePointerCapture(event.pointerId);
     save();
     render();
@@ -166,7 +192,7 @@ export function initCompassWheel(render) {
     event.preventDefault();
     syncVisit();
     markReaction("compassUsed");
-    changeWidth(roundWheelWidth(width + direction * 3.6));
+    changeWidth(roundWheelWidth(width + direction * 3.6, minimumWidth()));
     save();
     render();
     renderAchievementUI(false);

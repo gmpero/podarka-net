@@ -10,15 +10,17 @@ import { pick, randomInt } from "../random.js";
 import { refreshChallenge, renderScreen } from "../navigation-hooks.js";
 import { state, save } from "../state.js";
 import { activeRoundGame, isPrizeAttempt, postPrizeWin, realJackpot } from "../rules.js";
-import { isFreePlay, usesLevelTwo } from "../game-variants.js";
+import { isFreePlay, isVip, usesLevelTwo } from "../game-variants.js";
+import { cycleOutcome, finishCycleRound, useNextVersion } from "../cycle-rules.js";
 import { canPlay, credit, debit, winPayout } from "../economy.js";
+import { recordRoundStatistics } from "../play-statistics.js";
 import { specialResultLine, challengeResultLine } from "../progression.js";
 import { playGiftSound } from "../audio.js";
 import { symbolIcon, symbolName, renderFixedCost } from "../game-ui.js";
 import { LEVEL_BOXES } from "../content/level-boxes.js";
 import { findItem } from "../items.js";
 import { celebrateJackpot } from "../victory.js";
-import { levelBoxPhase, levelBoxPrize, newLevelBoxRound } from "./level-box-round.js";
+import { levelBoxPhase, levelBoxPrize, newLevelBoxRound, shuffledBoxRound, vipBoxPrizes } from "./level-box-round.js";
 
 const BOX_LOSS_SYMBOLS = ["lose", ...Object.keys(BOX_LOSS_ITEMS)];
 let roundToAnimate;
@@ -27,11 +29,28 @@ let openingTimeout;
 function startBoxRound() {
   const amount = CONFIG.boxes.BOX_COST;
   if (activeRoundGame(state) || !debit(amount)) return;
+  useNextVersion(state, "boxes");
   const level2 = usesLevelTwo(state, "boxes");
-  if (level2 && "boxes" in state.digits) state.boxes.jackpotAt ??= state.boxes.attempts;
-  state.boxes.round = level2
-    ? newLevelBoxRound(state, amount, Date.now(), matchMedia("(prefers-reduced-motion: reduce)").matches)
-    : { choosing: true, amount };
+  const now = Date.now();
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (isFreePlay(state) || isVip(state)) {
+    const attempt = state.boxes.attempts + 1;
+    const vip = isVip(state);
+    const planned = vip ? null : cycleOutcome(state, "boxes", attempt);
+    const prizes = vip ? vipBoxPrizes() : planned === "jackpot" || planned === "real" ? Array(3).fill(planned)
+      : [planned, ...Array.from({ length: 2 }, () => Math.random() < CONFIG.cycles.WIN_CHANCE ? "win" : "lose")];
+    if (!vip) {
+      const offset = randomInt([0, 2]);
+      prizes.push(...prizes.splice(0, offset));
+    }
+    state.boxes.round = level2
+      ? shuffledBoxRound(prizes, amount, attempt, !vip && attempt >= CONFIG.boxes.MULTI_FROM, now, reducedMotion)
+      : { choosing: true, amount, attempt, prizes };
+    state.boxes.round.expanded = true;
+  } else {
+    if (level2 && "boxes" in state.digits) state.boxes.jackpotAt ??= state.boxes.attempts;
+    state.boxes.round = level2 ? newLevelBoxRound(state, amount, now, reducedMotion) : { choosing: true, amount };
+  }
   save();
   refreshChallenge("boxes");
   resumeBoxOpening();
@@ -68,6 +87,54 @@ function canOpenLevelBox(round, index) {
     (round.choosing || round.multiple);
 }
 
+const boxResultRank = { lose: 1, neutral: 2, win: 3 };
+
+function recordBoxResult(round, outcome, payout = 0) {
+  const statistics = state.global.playStatistics;
+  statistics.paid += payout;
+  if (outcome === "jackpot" || outcome === "real" || outcome === "jackpotReturn") {
+    if (!round.statisticsJackpot) statistics.jackpots++;
+    round.statisticsJackpot = true;
+    outcome = outcome === "jackpotReturn" ? "neutral" : "win";
+  }
+  if ((boxResultRank[outcome] ?? 0) <= (boxResultRank[round.statisticsOutcome] ?? 0)) return;
+  if (round.statisticsOutcome) recordRoundStatistics(statistics, round.statisticsOutcome, 0, -1);
+  round.statisticsOutcome = outcome;
+  recordRoundStatistics(statistics, outcome);
+}
+
+function drawExpandedBox(round, index) {
+  const shuffled = round.mode === "level2";
+  if (shuffled ? !canOpenLevelBox(round, index) : !round.choosing || activeRoundGame(state) !== "boxes") return;
+  const first = round.choosing;
+  const outcome = shuffled ? levelBoxPrize(round, index) : round.prizes[index];
+  if (shuffled) round.opened[index] = outcome;
+  else round.contents = round.prizes;
+  round.choosing = false;
+  round.index = index;
+  round.outcome = outcome;
+  const duration = boxOpeningDuration();
+  round.openingUntil = Date.now() + duration;
+  const repeatedJackpot = !first && (outcome === "jackpot" || outcome === "real");
+  const payout = repeatedJackpot ? 0 : settleResult("boxes", outcome, round.amount);
+  if (!repeatedJackpot) recordBoxResult(round, outcome, payout);
+  round.result = repeatedJackpot ? LEVEL_BOXES.repeat : challengeResultLine("boxes", outcome, round.attempt, payout);
+  if (first) {
+    state.boxes.attempts = round.attempt;
+    finishCycleRound(state, "boxes", round.attempt, outcome);
+    recordEvent("attempt", "boxes");
+  } else {
+    state.boxes.extraOpened++;
+    recordEvent(Object.keys(round.opened).length === 3 ? "threeBoxes" : "attempt", "boxes");
+  }
+  save();
+  playGiftSound();
+  markAnimation(duration);
+  roundToAnimate = round;
+  refreshChallenge("boxes");
+  resumeBoxOpening();
+}
+
 function drawLevelBox(round, index) {
   if (!canOpenLevelBox(round, index)) return;
   const first = round.choosing;
@@ -89,10 +156,11 @@ function drawLevelBox(round, index) {
     const payout = winPayout(round.amount, "real");
     state.boxes.jackpotAt = round.attempt;
     const paid = settleResult("boxes", "jackpot", round.amount);
-    credit(payout - paid);
+    recordBoxResult(round, "jackpot", paid + credit(payout - paid));
     const message = Object.keys(round.opened).length === 3 ? LEVEL_BOXES.jackpot : "Джекпот!";
     round.result = `${message} Цифра подарка: ${state.digits.boxes}. +${payout} монет.`;
   } else if (prize === "real" || prize === "jackpot") {
+    recordBoxResult(round, "jackpotReturn");
     if (!priorJackpot) {
       credit(round.amount);
       celebrateJackpot("boxes", "real", round.amount);
@@ -100,12 +168,14 @@ function drawLevelBox(round, index) {
     round.result = LEVEL_BOXES.repeat;
   } else if (prize === "win") {
     const payout = settleResult("boxes", "win", round.amount);
+    recordBoxResult(round, "win", payout);
     round.result = `Выигрыш: +${payout} монет.`;
   } else if (firstExtra) {
     round.result = LEVEL_BOXES.second;
   } else {
     round.result = "Без выигрыша. " + pick(BOX_LOSS_ITEMS[prize].lines);
   }
+  if (round.outcome === "lose" && prize !== "timeMachine") recordBoxResult(round, "lose");
   if (!first && Object.keys(round.opened).length === 2) state.boxes.secondOpened = true;
   if (first) recordEvent("attempt", "boxes");
   else recordEvent(Object.keys(round.opened).length === 3 ? "threeBoxes" : "attempt", "boxes");
@@ -121,6 +191,10 @@ function drawLevelBox(round, index) {
 function drawBox(index) {
   const round = state.boxes.round;
   if (!round || !Number.isInteger(index) || index < 0 || index >= 3) return;
+  if (round.expanded) {
+    drawExpandedBox(round, index);
+    return;
+  }
   if (round.mode === "level2") {
     drawLevelBox(round, index);
     return;
@@ -158,6 +232,7 @@ function drawBox(index) {
   const displayed = contents.map(symbol => symbol === "lose" ? pick(BOX_LOSS_SYMBOLS) : symbol);
   const item = BOX_LOSS_ITEMS[displayed[index]];
   const payout = settleResult("boxes", outcome, round.amount);
+  recordBoxResult(round, outcome, payout);
   const result = chosen === "hammer" ? HAMMER_TEXT.FOUND : falseJackpot ? "Без выигрыша. " + pick(BOX_NEAR_MISS)
     : item ? "Без выигрыша. " + (specialResultLine("boxes", attempt) ?? pick(item.lines))
     : chosen === "bonus" ? "Без выигрыша. " + challengeResultLine("boxes", "bonus", attempt)

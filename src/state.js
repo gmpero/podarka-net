@@ -1,15 +1,17 @@
 import { CONFIG } from "./settings.js";
 import { GAME_IDS, SLOT_SYMBOLS, WELCOME_HINT } from "./content.js";
 import { CHAT_SERIES } from "./content/chat.js";
-import { FREE_CYCLE_LINES } from "./content/level-story.js";
+import { FINAL_PASSWORD_LINE, LEVEL_STORY, SECOND_LEVEL_STORY_REVISION } from "./content/level-story.js";
+import { VIP_CHAT } from "./content/vip.js";
 import { pick, randomInt } from "./random.js";
 import { startPosition } from "./wheel-geometry.js";
-import { isRecord, createGlobal, restoreGlobal, syncProgress, localSnapshot, canSwitch, levelAttempts } from "./levels.js";
+import { isRecord, createGlobal, restoreGlobal, syncProgress, localSnapshot, canSwitch, levelAttempts, archiveAvailable } from "./levels.js";
 import { readProgress, storeProgress, acceptProgress } from "./storage.js";
 import { startScratchEvents } from "./scratch-events.js";
 import { restoreItems } from "./items.js";
 import { drawGameVersions, isFreePlay } from "./game-variants.js";
 import { activeRoundGame } from "./rules.js";
+import { cycleJackpotTargets } from "./cycle-rules.js";
 
 function randomCode(...excluded) {
   const reserved = [CONFIG.story.FINAL_PASSWORD, ...excluded];
@@ -24,7 +26,7 @@ function levelNumbers(local) {
 
 export function issueArchivePassword(progress, local = progress) {
   const others = [progress, ...Object.values(progress.global.snapshots)].filter(level => level !== local);
-  const excluded = [levelNumbers(local)[0], ...others.flatMap(levelNumbers)];
+  const excluded = [levelNumbers(local)[0], ...(local.sentNumbers ?? []).slice(0, CONFIG.cycles.VIP_AFTER_NUMBERS), ...others.flatMap(levelNumbers)];
   if (typeof local.password !== "string" || !/^\d{4}$/.test(local.password) ||
       local.password === CONFIG.story.FINAL_PASSWORD || excluded.includes(local.password)) {
     local.password = randomCode(...excluded);
@@ -84,23 +86,38 @@ function newGame() {
 }
 
 function prepareLevel(local, level, previousBalance) {
-  const maximumBalance = Number.MAX_SAFE_INTEGER;
   Object.assign(local, {
     currentScreen: "cabinet",
     captchaDone: true,
     agreement: { ...local.agreement, accepted: true },
-    balance: Math.min(maximumBalance, previousBalance + CONFIG.levels[level - 1].openingCoins),
+    balance: Math.min(CONFIG.economy.MAX_BALANCE, previousBalance + CONFIG.levels[level - 1].openingCoins),
     cardActivated: true,
     welcomeCardCount: 0,
     events: { ...local.events, playIntro: true },
   });
   if (level === 3) prepareFreePlay(local);
+  if (level === 4) {
+    prepareExpansionItems(local);
+    local.gamesUnlocked = true;
+  }
   return local;
 }
 
 function prepareFreePlay(local) {
+  local.cycleJackpots ??= cycleJackpotTargets();
+  local.sentNumbers = Array.isArray(local.sentNumbers)
+    ? local.sentNumbers.filter(code => typeof code === "string" && /^\d{4}$/.test(code)) : [];
+  for (const entry of local.incoming) {
+    if (entry.type === "bot" && /^Номер принят\. Начинается цикл №\d+\.$/.test(entry.text)) {
+      entry.text = VIP_CHAT.numberAccepted;
+    }
+  }
   if (GAME_IDS.every(id => local.versions?.[id] === 1 || local.versions?.[id] === 2)) return;
   local.versions = drawGameVersions();
+  prepareExpansionItems(local);
+}
+
+function prepareExpansionItems(local) {
   local.hammer = { earned: true, held: true, used: false };
   for (const id of ["hammer", "timeMachine", "compass"]) {
     local.items.unlocked[id] = true;
@@ -130,6 +147,7 @@ function restoreLocal(raw) {
   for (const key of ["balance", "spinCount", "recoveryReplies", "unread", "cycle"]) {
     if (!Number.isSafeInteger(saved[key]) || saved[key] < 0) saved[key] = defaults[key];
   }
+  saved.balance = Math.min(saved.balance, CONFIG.economy.MAX_BALANCE);
   for (const game of [saved.slot, saved.boxes, saved.scratch]) {
     if (!Number.isSafeInteger(game.attempts) || game.attempts < 0) game.attempts = 0;
     if (!isRecord(game.round)) game.round = null;
@@ -200,6 +218,20 @@ function sameData(a, b) {
     keys.every(key => Object.hasOwn(b, key) && sameData(a[key], b[key]));
 }
 
+function updateSecondLevelStory(local) {
+  const { secondIntro, secondEnding } = local.events;
+  if (secondIntro && secondIntro.revision !== SECOND_LEVEL_STORY_REVISION) {
+    local.events.secondIntro = {
+      cursor: local.gamesUnlocked ? LEVEL_STORY.secondIntro.length : 0,
+      revision: SECOND_LEVEL_STORY_REVISION
+    };
+  }
+  if (!local.storyComplete && secondEnding?.revision !== SECOND_LEVEL_STORY_REVISION &&
+      (secondEnding || local.numberSent)) {
+    local.events.secondEnding = { cursor: Number(local.numberSent), revision: SECOND_LEVEL_STORY_REVISION };
+  }
+}
+
 function load() {
   try {
     const saved = readProgress();
@@ -217,8 +249,25 @@ function load() {
         const previous = id - 1 === global.current ? progress : global.snapshots[id - 1];
         prepareLevel(local, id, previous?.balance ?? 0);
       }
-      if (id === 3 && local) prepareFreePlay(local);
-      if (!local?.storyComplete || id >= CONFIG.levels.length) continue;
+      if (id === 2 && local) updateSecondLevelStory(local);
+      if (id === 3 && local) {
+        prepareFreePlay(local);
+        for (const entry of local.incoming) {
+          if (entry.type === "guest" && entry.name === "Пользователь 405" &&
+              entry.text === "короче, держи настоящий пароль от флешки: " + CONFIG.story.FINAL_PASSWORD) {
+            entry.text = FINAL_PASSWORD_LINE + CONFIG.story.FINAL_PASSWORD;
+          }
+        }
+        if (global.finished && local.events.thirdIntro && !local.events.thirdFinal && !local.gamesUnlocked) {
+          const cursor = LEVEL_STORY.thirdFinal.findIndex(entry => entry.action === "finalPassword") + 1;
+          local.events.thirdFinal = { cursor };
+        }
+      }
+      if (id === 4 && local?.slot.round?.outcome === "real") {
+        local.slot.round.symbols = ["jackpot", "jackpot", "jackpot"];
+        if (local.slot.round.rewind) local.slot.round.rewind.symbol = "jackpot";
+      }
+      if (id >= 3 || !local?.storyComplete) continue;
       if (GAME_IDS.every(game => game in local.digits)) issueArchivePassword(progress, local);
 
 
@@ -242,7 +291,7 @@ function save() {
 function unlockNextLevel() {
   const { current, unlocked } = state.global;
   const target = current + 1;
-  if (!state.storyComplete || target > CONFIG.levels.length || unlocked.includes(target)) return false;
+  if (!archiveAvailable(state) || target > CONFIG.levels.length || unlocked.includes(target)) return false;
   unlocked.push(target);
   if (save()) return true;
   unlocked.pop();
@@ -252,7 +301,7 @@ function unlockNextLevel() {
 function finishArchive(now = Date.now()) {
   const { current, unlocked } = state.global;
   const target = current + 1;
-  if (!state.storyComplete || !state.events.unpack || target > CONFIG.levels.length || unlocked.includes(target)) return false;
+  if (!archiveAvailable(state) || !state.events.unpack || target > CONFIG.levels.length || unlocked.includes(target)) return false;
   const unpack = state.events.unpack;
   if (!Number.isFinite(unpack.end) || now < unpack.end) return false;
   delete state.events.unpack;
@@ -280,17 +329,29 @@ function switchLevel(target) {
   return true;
 }
 
-export function completeFreeCycle() {
+export function pendingCycleNumber() {
   if (!isFreePlay(state) || !state.global.finished || !state.gamesUnlocked ||
       activeRoundGame(state) || state.items.pending || state.support.pending ||
-      !GAME_IDS.every(id => id in state.digits)) return false;
+      !GAME_IDS.every(id => id in state.digits)) return "";
+  return levelNumbers(state)[0];
+}
+
+export function completeFreeCycle() {
+  const number = pendingCycleNumber();
+  if (!number || state.activeTab !== "chat") return false;
   const attempts = levelAttempts(state);
   const cycleTotals = Object.fromEntries(Object.entries(attempts).map(([id, count]) => [id, (state.global.cycleTotals?.[id] ?? 0) + count]));
-  const fresh = newChallengeProgress(levelNumbers(state));
+  const sentNumbers = [...(state.sentNumbers ?? []), number];
+  const fresh = newChallengeProgress([...levelNumbers(state), ...sentNumbers.slice(0, CONFIG.cycles.VIP_AFTER_NUMBERS)]);
+  const chatPosition = { chatStep: state.chatStep, order: state.support.messages.length };
   const candidate = {
     ...state,
     global: { ...state.global, cycleTotals },
     cycle: state.cycle + 1,
+    sentNumbers,
+    events: { ...state.events },
+    cycleJackpots: cycleJackpotTargets(),
+    nextVersions: {},
     versions: drawGameVersions(),
     digits: fresh.digits,
     giftDigits: fresh.giftDigits,
@@ -300,10 +361,14 @@ export function completeFreeCycle() {
     roundIds: {}, spinCount: 0, jackpotDone: false, numberSent: false,
     position: startPosition, result: null, pendingSpin: null,
     nearMissAt: {}, wheelJackpotHintIndex: 0,
-    incoming: [...state.incoming, { type: "bot", text: pick(FREE_CYCLE_LINES),
-      chatStep: state.chatStep, order: state.support.messages.length }],
-    unread: state.unread + Number(state.activeTab !== "chat"),
+    incoming: [...state.incoming, { type: "user", text: number, ...chatPosition }],
   };
+  if (!candidate.events.vipAvailable && sentNumbers.length >= CONFIG.cycles.VIP_AFTER_NUMBERS) {
+    candidate.events.vipAvailable = true;
+    candidate.password = null;
+    issueArchivePassword(candidate);
+    candidate.events.vipAccess = { cursor: 0, nextAt: Date.now() + CONFIG.chat.CHAT_TYPING_DELAY_MS };
+  } else candidate.incoming.push({ type: "bot", text: VIP_CHAT.numberAccepted, ...chatPosition });
   delete candidate.victory;
   syncProgress(candidate);
   if (!storeProgress(candidate)) return false;

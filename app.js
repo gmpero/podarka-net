@@ -22,6 +22,7 @@ import { compassDragging } from "./src/games/wheel-compass.js";
 import { storyIsAdvancing } from "./src/chat-events.js";
 import { armoredIntroPending } from "./src/games/armored-valera.js";
 import { setLevelTheme } from "./src/level-theme.js";
+import { initCredits, resumeCredits } from "./src/credits.js";
 
 connectNavigation({ renderScreen, selectTab, refreshChallenge: renderChallenge });
 setLevelTheme(state.global.current);
@@ -60,10 +61,41 @@ for (const id of ["return-with-number", "wheel-help", "challenge-help"]) {
   $(id).addEventListener("click", () => selectTab("chat"));
 }
 document.addEventListener("game-visible", () => {
+  trackVisiblePlayTime();
   showVictory();
   renderLevel();
+  resumeCredits();
   if (state.captchaDone && state.gamesUnlocked) showGameWelcome(state.activeTab);
 });
+
+function trackVisiblePlayTime() {
+  let last = performance.now();
+  let visible = !document.hidden;
+  let statistics = state.global.playStatistics;
+  let unsaved = 0;
+  function sample(flush = false) {
+    const now = performance.now();
+    if (statistics !== state.global.playStatistics) {
+      statistics = state.global.playStatistics;
+      unsaved = 0;
+      last = now;
+    }
+    if (visible && !state.global.credits?.mode) {
+      const elapsed = Math.max(0, Math.round(now - last));
+      if (elapsed < 2000) {
+        statistics.activeMs += elapsed;
+        unsaved += elapsed;
+      }
+    }
+    visible = !document.hidden;
+    last = now;
+    if (unsaved && (flush || unsaved >= 15000) && save()) unsaved = 0;
+  }
+  const timer = setInterval(sample, 1000);
+  timer.unref?.();
+  document.addEventListener("visibilitychange", () => sample(true));
+  globalThis.addEventListener?.("pagehide", () => sample(true));
+}
 function renderLevel() {
   if (state.global.current === 3 && !state.achievements.deep) {
     recordEvent("deep");
@@ -80,6 +112,7 @@ initAgreement();
 initVictory();
 initItemReward();
 initAchievements();
+initCredits();
 initArchive(renderLevel, (level, complete, duration) => {
   syncMusicZone("intro", level);
   showLevelLoading(level, complete, duration);

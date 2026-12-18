@@ -2,7 +2,9 @@ import { CONFIG } from "../game.config.js";
 import { ACHIEVEMENTS, ACHIEVEMENT_TEXT, NEW_ACHIEVEMENTS } from "./content/achievements.js";
 import { $ } from "./dom.js";
 import { state, save } from "./state.js";
-import { highestLevelBalance, totals } from "./levels.js";
+import { highestLevelBalance, totals, archiveAvailable } from "./levels.js";
+import { isVip } from "./game-variants.js";
+import { VIP_STREAK_LINES } from "./content/vip.js";
 import { isVictoryActive } from "./rules.js";
 import { playEffect } from "./audio.js";
 
@@ -23,6 +25,21 @@ function unlock(id) {
   state.achievements[id] = true;
   notifications.push(id);
   return true;
+}
+
+export function recordVipOutcome(game, outcome) {
+  if (!isVip(state) || state.achievements.vipLoss) return;
+  if (outcome === "lose") {
+    state.events.vipStreak = 0;
+    if (game === "wheel" || game === "boxes") unlock("vipLoss");
+    return;
+  }
+  const streak = state.events.vipStreak = (state.events.vipStreak ?? 0) + 1;
+  const text = VIP_STREAK_LINES[streak];
+  if (!text || state.events.vipStreakMessages?.[streak]) return;
+  (state.events.vipStreakMessages ??= {})[streak] = true;
+  state.incoming.push({ type: "bot", text, chatStep: state.chatStep, order: state.support.messages.length });
+  if (state.activeTab !== "chat") state.unread++;
 }
 
 function expansionOpen() {
@@ -133,9 +150,11 @@ export function initAchievements() {
   $("achievement-footnote").textContent = ACHIEVEMENT_TEXT.FOOTNOTE;
   $("achievement-paper").addEventListener("click", () => {
     if (checkAccountAchievements()) save();
+    $("credits-replay").hidden = state.global.current < 3 || !state.global.finished;
     const entries = Object.entries(ACHIEVEMENTS).filter(([id]) =>
-      !NEW_ACHIEVEMENTS.includes(id) ||
-      (expansionOpen() && ((id !== "deep" && id !== "finalPassword") || state.achievements[id])));
+      id === "vipLoss" ? state.global.unlocked.includes(4) :
+        !NEW_ACHIEVEMENTS.includes(id) ||
+        (expansionOpen() && ((id !== "deep" && id !== "finalPassword") || state.achievements[id])));
     $("achievement-count").textContent = entries.filter(([id]) => state.achievements[id]).length + " / " + entries.length;
     $("achievement-list").replaceChildren(...entries.map(([id, [icon, name, domain, describe]]) => {
       const row = document.createElement("li");
@@ -149,7 +168,9 @@ export function initAchievements() {
       row.append(achievementIcon(earned ? icon : "assets/images/ui/achievement-question.png"), copy);
       return row;
     }));
-    $("usb-drive").hidden = !state.storyComplete || state.global.current >= CONFIG.levels.length;
+    $("usb-drive").hidden = !archiveAvailable(state);
+    $("usb-drive").classList.toggle("vip-drive", state.global.current === 3);
+    $("usb-drive").setAttribute("aria-label", state.global.current === 3 ? "Золотая флешка" : "Флешка");
     $("achievement-dialog").showModal();
   });
 }
