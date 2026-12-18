@@ -11,6 +11,7 @@ let installation;
 let timer;
 
 export function canInstallAdblock() {
+  if (state.global.current !== 1) return false;
   const defense = state.slot.adDefense;
   return Boolean(state.scratch.special?.licensed && defense?.active && !defense.installed);
 }
@@ -20,6 +21,11 @@ export function showScratchLicense() {
   if (state.activeTab !== "scratch" || !special?.licensed || special.licenseAcknowledged || state.slot.adDefense?.installed ||
       !$("startup-loader").hidden || document.querySelector("dialog[open]")) return;
   $("scratch-license").showModal();
+  if (special.licenseSoundPending) {
+    delete special.licenseSoundPending;
+    save();
+    playEffect("jackpot");
+  }
 }
 
 function acknowledgeLicense() {

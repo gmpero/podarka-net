@@ -1,5 +1,6 @@
 import { CONFIG } from "./settings.js";
-import { LOADER_PHRASES, LOADER_SLOW } from "./content.js";
+import { LEVEL_LOADER_PHRASES, LOADER_PHRASES, LOADER_SLOW } from "./content.js";
+import { setLevelTheme } from "./level-theme.js";
 
 // CSS сохраняет исходные значения до загрузки модуля.
 for (const [name, duration] of Object.entries({ ...CONFIG.visuals, VICTORY_MS: CONFIG.progression.VICTORY_MS })) {
@@ -9,6 +10,37 @@ for (const [name, duration] of Object.entries({ ...CONFIG.visuals, VICTORY_MS: C
 
 const loader = document.getElementById("startup-loader");
 const line = document.getElementById("startup-line");
+const brand = loader.querySelector(".startup-brand span");
+
+export function showLevelLoading(level, onComplete, duration) {
+  const phraseCount = Math.max(1, Math.round(duration / CONFIG.loader.PHRASE_MS));
+  const phrases = LEVEL_LOADER_PHRASES[level].slice(0, phraseCount);
+  const started = performance.now();
+  setLevelTheme(level);
+  brand.textContent = CONFIG.levels[level - 1].title.slice("Подарка".length);
+  line.textContent = phrases[0];
+  line.setAttribute("aria-hidden", "true");
+  document.documentElement.classList.add("booting");
+  loader.style.setProperty("--level-loading-duration", `${duration}ms`);
+  loader.classList.add("level-loading");
+  loader.hidden = false;
+
+  function update() {
+    const elapsed = performance.now() - started;
+    if (elapsed >= duration) {
+      document.documentElement.classList.remove("booting");
+      loader.hidden = true;
+      loader.classList.remove("level-loading");
+      onComplete();
+      return;
+    }
+
+    const index = Math.floor(elapsed * phrases.length / duration);
+    line.textContent = phrases[index];
+    setTimeout(update, (index + 1) * duration / phrases.length - elapsed);
+  }
+  setTimeout(update, duration / phrases.length);
+}
 
 let index = 0;
 const timer = setInterval(() => {

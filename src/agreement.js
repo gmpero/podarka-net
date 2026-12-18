@@ -3,6 +3,35 @@ import { $ } from "./dom.js";
 import { renderScreen } from "./navigation-hooks.js";
 import { state, save } from "./state.js";
 
+const ACCEPT_ON_ATTEMPT = 4;
+
+function setupLastAgreement(item, check, progress) {
+  // Completion stays saved even if the player later unchecks the box.
+  if (check.checked || progress.accepted) progress.escapeAttempts = ACCEPT_ON_ATTEMPT;
+  if (progress.escapeAttempts >= ACCEPT_ON_ATTEMPT) return;
+  item.classList.add("agreement-escape");
+  item.classList.toggle("on-right", progress.escapeAttempts % 2 === 1);
+  let moving = false;
+  // Native label activation and Space both produce one input click.
+  check.addEventListener("click", event => {
+    if (moving) {
+      event.preventDefault();
+      return;
+    }
+    if (progress.escapeAttempts >= ACCEPT_ON_ATTEMPT) return;
+    moving = true;
+    progress.escapeAttempts = (progress.escapeAttempts ?? 0) + 1;
+    item.classList.toggle("on-right", progress.escapeAttempts % 2 === 1);
+    if (progress.escapeAttempts < ACCEPT_ON_ATTEMPT) {
+      event.preventDefault();
+      save();
+    }
+    // The final click uses the normal change handler and save.
+    Promise.allSettled(check.getAnimations().map(animation => animation.finished))
+      .then(() => { moving = false; });
+  });
+}
+
 export function renderAgreement() {
   const progress = state.agreement;
   const list = $("agreement-items");
@@ -24,7 +53,14 @@ export function renderAgreement() {
       }
       updateContinue();
     });
-    item.append(check, text);
+    if (index === AGREEMENT.length - 1) {
+      const caption = document.createElement("span");
+      caption.textContent = text;
+      item.append(check, caption);
+      setupLastAgreement(item, check, progress);
+    } else {
+      item.append(check, text);
+    }
     return item;
   }));
   updateContinue();

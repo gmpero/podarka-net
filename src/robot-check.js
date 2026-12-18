@@ -12,6 +12,7 @@ let attempt;
 let timer;
 
 export function robotCheckAvailable() {
+  if (state.global.current !== 1) return false;
   const number = state.scratch.special?.pendingCheck;
   return number === 1 || number === 2 || number === 3;
 }

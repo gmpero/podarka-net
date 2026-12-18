@@ -1,7 +1,8 @@
 import { CONFIG } from "../game.config.js";
-import { ACHIEVEMENTS, ACHIEVEMENT_TEXT } from "./content/achievements.js";
+import { ACHIEVEMENTS, ACHIEVEMENT_TEXT, NEW_ACHIEVEMENTS } from "./content/achievements.js";
 import { $ } from "./dom.js";
-import { state } from "./state.js";
+import { state, save } from "./state.js";
+import { highestLevelBalance, totals } from "./levels.js";
 import { isVictoryActive } from "./rules.js";
 import { playEffect } from "./audio.js";
 
@@ -18,17 +19,47 @@ function achievementIcon(path) {
 }
 
 function unlock(id) {
-  if (state.achievements[id]) return;
+  if (state.achievements[id]) return false;
   state.achievements[id] = true;
   notifications.push(id);
+  return true;
 }
 
-function completedSlotSpins() {
-  return state.slot.attempts - Number(Boolean(state.slot.round?.endAt));
+function expansionOpen() {
+  return state.global.unlocked.includes(2);
 }
 
-function checkSlotAchievement() {
-  if (completedSlotSpins() >= CONFIG.slot.PRIZE_SPINS) unlock("slot");
+function checkAccountAchievements() {
+  if (!expansionOpen()) return false;
+  const { ARMORED_HITS, BALANCE_TARGET } = CONFIG.achievements;
+  const locals = [state, ...Object.values(state.global.snapshots)];
+  const earned = [
+    ["armored100", () => totals(state).armoredHits >= ARMORED_HITS],
+    ["bankroll", () => highestLevelBalance(state) >= BALANCE_TARGET],
+    ["timeParadox", () => locals.some(local => {
+      const round = local.slot.round;
+      return round?.rewindUsed && !round.rewind && ["jackpot", "real"].includes(round.outcome);
+    })],
+    ["threeBoxes", () => locals.some(local => {
+      const round = local.boxes.round;
+      return round?.mode === "level2" && Object.keys(round.opened ?? {}).length === 3;
+    })],
+    ["compassFull", () => locals.some(local => local.events.compassFull)],
+    ["scratchedBomb", () => locals.some(local => local.scratch.level2LostPrizes > 0)],
+    ["finalPassword", () => state.global.finished],
+  ];
+  let changed = false;
+  for (const [id, eligible] of earned) {
+    if (!state.achievements[id] && eligible()) {
+      unlock(id);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function checkSlotAchievement(spins = totals(state).slot) {
+  if (spins >= CONFIG.slot.PRIZE_SPINS) unlock("slot");
 }
 
 export function checkScritchyAchievements() {
@@ -39,21 +70,26 @@ export function checkScritchyAchievements() {
 
 export function recordEvent(event, game) {
   const { SUPPORT_GRANTS, GAME_ATTEMPTS } = CONFIG.achievements;
-  if (event === "story" || event === "jackpot" || event === "hammer") unlock(event);
-  if (event === "card" || event === "story" || (event === "attempt" && !state.achievements.cards && state.cardActivated)) {
+  if (["jackpot", "hammer"].includes(event) || (event === "story" && state.global.current === 1) ||
+      (NEW_ACHIEVEMENTS.includes(event) && expansionOpen())) unlock(event);
+  if (state.global.current === 1 && (event === "card" || event === "story" ||
+      (event === "attempt" && !state.achievements.cards && state.cardActivated))) {
     const needed = state.welcomeCardCount + (CONFIG.cards.SPAWN_ON_LOW_BALANCE ? CONFIG.cards.LIMIT : 0);
     const redeemed = Number(Boolean(state.welcomeCardCount && state.cardActivated)) + state.recoveryCards.filter(card => card.redeemed).length;
     if (redeemed >= needed) unlock("cards");
   }
-  if (event === "support" && state.recoveryReplies >= SUPPORT_GRANTS) unlock("support");
+  if (event === "support" && totals(state).support >= SUPPORT_GRANTS) unlock("support");
   if (event === "attempt") {
-    if (game === "slot") checkSlotAchievement();
-    if ([state.spinCount, completedSlotSpins(), state.boxes.attempts, state.scratch.attempts - Number(Boolean(state.scratch.round && !state.scratch.round.result))].every(count => count >= GAME_ATTEMPTS)) unlock("games");
+    const { wheel, slot, boxes, scratch } = totals(state);
+    if (game === "slot") checkSlotAchievement(slot);
+    if ([wheel, slot, boxes, scratch].every(count => count >= GAME_ATTEMPTS)) unlock("games");
   }
+  checkAccountAchievements();
 }
 
 export function renderAchievementUI(hub) {
-  $("achievement-paper").hidden = !hub || !Object.keys(state.achievements).length;
+  if (checkAccountAchievements()) save();
+  $("achievement-paper").hidden = !hub || (!expansionOpen() && !state.storyComplete && !Object.keys(state.achievements).length);
   if (timeout || !notifications.length || !$("startup-loader").hidden ||
       document.querySelector("dialog[open]") || (isVictoryActive(state) && state.victory.kind !== "win")) return;
   activeToast = notifications.shift();
@@ -90,13 +126,17 @@ export function resetAchievementUI() {
 export function initAchievements() {
   checkSlotAchievement();
   checkScritchyAchievements();
+  if (checkAccountAchievements()) save();
   document.addEventListener("close", () => renderAchievementUI(!$("games").hidden), true);
   $("achievement-title").textContent = ACHIEVEMENT_TEXT.TITLE;
   $("achievement-department").textContent = ACHIEVEMENT_TEXT.DEPARTMENT;
   $("achievement-footnote").textContent = ACHIEVEMENT_TEXT.FOOTNOTE;
   $("achievement-paper").addEventListener("click", () => {
-    const entries = Object.entries(ACHIEVEMENTS);
-    $("achievement-count").textContent = Object.keys(state.achievements).length + " / " + entries.length;
+    if (checkAccountAchievements()) save();
+    const entries = Object.entries(ACHIEVEMENTS).filter(([id]) =>
+      !NEW_ACHIEVEMENTS.includes(id) ||
+      (expansionOpen() && ((id !== "deep" && id !== "finalPassword") || state.achievements[id])));
+    $("achievement-count").textContent = entries.filter(([id]) => state.achievements[id]).length + " / " + entries.length;
     $("achievement-list").replaceChildren(...entries.map(([id, [icon, name, domain, describe]]) => {
       const row = document.createElement("li");
       const copy = document.createElement("div");
@@ -109,6 +149,7 @@ export function initAchievements() {
       row.append(achievementIcon(earned ? icon : "assets/images/ui/achievement-question.png"), copy);
       return row;
     }));
+    $("usb-drive").hidden = !state.storyComplete || state.global.current >= CONFIG.levels.length;
     $("achievement-dialog").showModal();
   });
 }

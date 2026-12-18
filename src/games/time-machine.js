@@ -1,0 +1,162 @@
+import { CONFIG } from "../settings.js";
+import { SLOT_SYMBOLS } from "../content/games.js";
+import { ITEMS } from "../content/items.js";
+import { TIME_MACHINE_LINES } from "../content/armored-valera.js";
+import { $, button } from "../dom.js";
+import { replacePayout, winPayout } from "../economy.js";
+import { symbolIcon, symbolName } from "../game-ui.js";
+import { markAnimation } from "../game-activity.js";
+import { hasItem } from "../items.js";
+import { renderScreen } from "../navigation-hooks.js";
+import { awardDigit } from "../progression.js";
+import { randomInt } from "../random.js";
+import { activeRoundGame, isArmoredSlot } from "../rules.js";
+import { state, save } from "../state.js";
+import { celebrateJackpot } from "../victory.js";
+import { isFreePlay } from "../game-variants.js";
+import { recordEvent } from "../achievements.js";
+
+const REEL_STRIP = ["jackpot", ...Object.keys(SLOT_SYMBOLS)];
+let rewindTimer;
+let greetingState;
+
+export function armoredNearMiss(attempt) {
+  const interval = CONFIG.slot.ARMORED_NEAR_MISS_INTERVAL;
+  state.slot.armoredNearMissAt ??= attempt - 1 + randomInt(interval);
+  if (attempt < state.slot.armoredNearMissAt) return null;
+  state.slot.armoredNearMissAt = attempt + randomInt(interval);
+  const symbols = ["jackpot", "jackpot", "jackpot"];
+  symbols[randomInt([0, symbols.length - 1])] = REEL_STRIP[1];
+  return symbols;
+}
+
+function available(round) {
+  return isArmoredSlot(state) && state.activeTab === "slot" && hasItem(state, "timeMachine") &&
+    round?.symbols?.length === 3 && !round.rewindUsed && !round.rewind && !state.items.pending && !activeRoundGame(state);
+}
+
+export function toggleTimeMachine() {
+  const round = state.slot.round;
+  if (!available(round)) return false;
+  round.rewindSelecting = !round.rewindSelecting;
+  if (state.slot.armored) state.slot.armored.lastHitLine = null;
+  greetingState = undefined;
+  save();
+  renderScreen();
+  if (round.rewindSelecting) $("challenge-play").querySelector(".rewind-choice")?.focus({ preventScroll: true });
+  return true;
+}
+
+export function rewindReel(index) {
+  const round = state.slot.round;
+  if (!Number.isInteger(index) || index < 0 || index > 2 || !available(round) || !round.rewindSelecting) return false;
+  const position = REEL_STRIP.indexOf(round.symbols[index]);
+  if (position < 0) return false;
+  const duration = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : CONFIG.slot.REWIND_MS;
+  const first = !state.slot.timeMachineUsed;
+  state.slot.timeMachineUsed = true;
+  round.rewindSelecting = false;
+  round.rewindUsed = true;
+  round.rewind = { index, symbol: REEL_STRIP[(position + REEL_STRIP.length - 1) % REEL_STRIP.length], endAt: Date.now() + duration, first };
+  save();
+  if (duration) {
+    markAnimation(duration);
+    renderScreen();
+  }
+  resumeRewind();
+  return true;
+}
+
+function settleRewind(round) {
+  const { index, symbol } = round.rewind;
+  const previous = round.paid ?? (["win", "real"].includes(round.outcome) ? winPayout(round.amount, round.outcome) : 0);
+  round.symbols[index] = symbol;
+  const matching = round.symbols.every(value => value === symbol);
+  const jackpot = matching && symbol === "jackpot";
+  const story = jackpot && !("slot" in state.digits);
+  const win = matching && symbol !== "bomb" && !jackpot;
+  const payout = story ? winPayout(round.amount, "real") : jackpot ? round.amount : win ? winPayout(round.amount) : 0;
+  replacePayout(previous, payout);
+  round.paid = payout;
+  round.outcome = story ? "jackpot" : jackpot ? "real" : win ? "win" : "lose";
+  delete round.rewind;
+  if (story) round.result = `Валера: ${TIME_MACHINE_LINES.story} ${awardDigit("slot")} +${payout} монет.`;
+  else if (jackpot) round.result = `Валера: ${TIME_MACHINE_LINES.repeat} Ставка возвращена.`;
+  else if (win) round.result = `Выигрыш после перемотки: ${payout} монет.`;
+  else round.result = "Валера: " + TIME_MACHINE_LINES.wrong;
+  if (story) celebrateJackpot("slot");
+  else if (jackpot) celebrateJackpot("slot", "real", payout);
+  recordEvent(jackpot ? "timeParadox" : "balance");
+  save();
+  renderScreen();
+}
+
+export function cancelRewind() {
+  clearTimeout(rewindTimer);
+}
+
+export function resumeRewind() {
+  cancelRewind();
+  const round = state.slot.round;
+  if (!isArmoredSlot(state) || !round?.rewind) return;
+  const remaining = round.rewind.endAt - Date.now();
+  if (remaining <= 0) settleRewind(round);
+  else rewindTimer = setTimeout(() => {
+    if (state.slot.round === round && round.rewind) resumeRewind();
+  }, remaining);
+}
+
+export function timeMachineControl(round) {
+  if (!isArmoredSlot(state) || !hasItem(state, "timeMachine")) return null;
+  const item = ITEMS.timeMachine;
+  const control = button("", "context-item time-machine-control", () => {
+    if (state.slot.round === round) toggleTimeMachine();
+  });
+  control.setAttribute("aria-label", item.name);
+  control.setAttribute("aria-pressed", String(Boolean(round?.rewindSelecting)));
+  control.disabled = !available(round);
+  const image = new Image();
+  image.src = item.image;
+  image.alt = "";
+  control.append(image);
+  return control;
+}
+
+export function timeMachineLine(round, introPending) {
+  if (!isArmoredSlot(state) || !hasItem(state, "timeMachine") || introPending) return "";
+  if (round?.rewind) return round.rewind.first ? "Валера: " + TIME_MACHINE_LINES.first : TIME_MACHINE_LINES.rewinding;
+  if (round?.rewindSelecting) return TIME_MACHINE_LINES.select;
+  if (isFreePlay(state) || !$("startup-loader").hidden || round?.endAt) return "";
+  if (!state.slot.timeMachineGreeted) {
+    state.slot.timeMachineGreeted = true;
+    greetingState = state.slot;
+    save();
+  }
+  return greetingState === state.slot ? "Валера: " + TIME_MACHINE_LINES.greeting : "";
+}
+
+export function clearTimeMachineGreeting() {
+  greetingState = undefined;
+}
+
+export function renderTimeMachineReel(round, symbol, index) {
+  if (round?.rewindSelecting && available(round)) {
+    const choice = button("", "rewind-choice", () => {
+      if (state.slot.round === round) rewindReel(index);
+    });
+    choice.setAttribute("aria-label", `Перемотать барабан ${index + 1}: ${symbolName(symbol)}`);
+    choice.append(symbolIcon(symbol));
+    return choice;
+  }
+  if (round?.rewind?.index !== index) return symbolIcon(symbol);
+  const reel = document.createElement("span");
+  reel.className = "rewinding-reel";
+  const strip = document.createElement("span");
+  strip.className = "rewinding-strip";
+  const elapsed = Math.max(0, CONFIG.slot.REWIND_MS - (round.rewind.endAt - Date.now()));
+  strip.style.setProperty("--rewind-duration", CONFIG.slot.REWIND_MS + "ms");
+  strip.style.setProperty("--rewind-offset", -elapsed + "ms");
+  strip.append(symbolIcon(round.rewind.symbol), symbolIcon(symbol));
+  reel.append(strip);
+  return reel;
+}

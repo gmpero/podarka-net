@@ -1,13 +1,14 @@
-import { clearGameActivity } from "./src/game-activity.js";
-import { initAchievements, resetAchievementUI } from "./src/achievements.js";
+import { initArchive } from './src/archive.js';
+import { clearGameActivity, gameEffectRunning } from "./src/game-activity.js";
+import { initAchievements, recordEvent, resetAchievementUI } from "./src/achievements.js";
 import { initAgreement } from "./src/agreement.js";
-import "./src/loader.js";
+import { showLevelLoading } from "./src/loader.js";
 import { $ } from "./src/dom.js";
 import { state, save, resetProgress } from "./src/state.js";
 import { initCaptcha, bindCaptcha } from "./src/captcha.js";
 import { initCards, clearOpenCard } from "./src/cards.js";
 import { initChat, cancelReply, scheduleReply } from "./src/chat.js";
-import { initAudio, stopJackpotSound } from "./src/audio.js";
+import { initAudio, stopJackpotSound, syncMusicZone } from "./src/audio.js";
 import { showVictory, stopVictoryDisplay, initVictory } from "./src/victory.js";
 import { renderScreen, selectTab, showGameWelcome, renderChallenge } from "./src/navigation.js";
 import { connectNavigation } from "./src/navigation-hooks.js";
@@ -16,8 +17,14 @@ import { cancelChallengeAnimation, resumeChallengeAnimation, leaveSlot } from ".
 import { resumeBoxOpening } from "./src/games/boxes.js";
 import { closeRobotCheck, initRobotCheck } from "./src/robot-check.js";
 import { closeAdblockDialogs, initAdblock } from "./src/adblock.js";
+import { initItemReward } from "./src/item-ui.js";
+import { compassDragging } from "./src/games/wheel-compass.js";
+import { storyIsAdvancing } from "./src/chat-events.js";
+import { armoredIntroPending } from "./src/games/armored-valera.js";
+import { setLevelTheme } from "./src/level-theme.js";
 
 connectNavigation({ renderScreen, selectTab, refreshChallenge: renderChallenge });
+setLevelTheme(state.global.current);
 
 document.addEventListener("keydown", event => {
   if (event.key === "Tab") document.documentElement.classList.add("keyboard-navigation");
@@ -54,16 +61,33 @@ for (const id of ["return-with-number", "wheel-help", "challenge-help"]) {
 }
 document.addEventListener("game-visible", () => {
   showVictory();
-  renderScreen();
+  renderLevel();
   if (state.captchaDone && state.gamesUnlocked) showGameWelcome(state.activeTab);
 });
+function renderLevel() {
+  if (state.global.current === 3 && !state.achievements.deep) {
+    recordEvent("deep");
+    save();
+  }
+  if (!state.pendingSpin) setWheelPosition(state.position);
+  renderScreen();
+  scheduleReply();
+}
 $("reset").addEventListener("click", reset);
 
 bindCaptcha();
 initAgreement();
 initVictory();
+initItemReward();
 initAchievements();
+initArchive(renderLevel, (level, complete, duration) => {
+  syncMusicZone("intro", level);
+  showLevelLoading(level, complete, duration);
+}, () => !$("startup-loader").hidden || compassDragging() ||
+  gameEffectRunning(state.activeTab) || storyIsAdvancing() || state.replyAt !== null ||
+  (state.activeTab === "slot" && armoredIntroPending()));
 initCaptcha();
+syncMusicZone("intro");
 initAudio();
 initChat();
 initWheel();
@@ -81,6 +105,7 @@ scheduleReply();
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
   if (state.pendingSpin?.endAt <= Date.now()) finishSpin();
+  if (state.slot.round?.rewind) resumeChallengeAnimation();
   scheduleReply();
 });
 

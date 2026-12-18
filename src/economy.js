@@ -16,7 +16,7 @@ function minimumCost(id) {
 
 function canPlay(cost) {
   return state.gamesUnlocked && state.cardActivated && Number.isSafeInteger(cost) && cost > 0 && cost <= state.balance &&
-    !isVictoryActive(state) && !state.pendingSpin && !state.slot.round?.endAt;
+    !isVictoryActive(state) && !state.items?.pending && !state.pendingSpin && !state.slot.round?.endAt && !state.slot.round?.rewind;
 }
 
 function debit(cost) {
@@ -28,6 +28,12 @@ function debit(cost) {
 
 function credit(coins) {
   state.balance += coins;
+}
+
+export function replacePayout(previous, next) {
+  if (next >= previous) credit(next - previous);
+  else if (previous - next >= state.balance) forfeitBalance();
+  else state.balance -= previous - next;
 }
 
 function winPayout(amount, outcome = "win") {

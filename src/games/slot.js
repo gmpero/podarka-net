@@ -9,7 +9,7 @@ import { $, button } from "../dom.js";
 import { pick } from "../random.js";
 import { renderScreen, refreshChallenge } from "../navigation-hooks.js";
 import { state, save } from "../state.js";
-import { slotOutcome } from "../rules.js";
+import { isArmoredSlot, slotOutcome } from "../rules.js";
 import { stakes, canPlay, debit, forfeitBalance, winPayout } from "../economy.js";
 import { challengeResultLine, takeNearMiss } from "../progression.js";
 import { playSlotSound, stopGameSound, slotSound, playEffect } from "../audio.js";
@@ -19,6 +19,10 @@ import { WARNING, DEFENSE_ACTIVE } from "../content/valera-ads.js";
 import { showValeraAds, clearValeraAds } from "../valera-ads.js";
 import { startScratchEvents } from "../scratch-events.js";
 import { ADBLOCK_TEXT } from "../content/adblock.js";
+import { ARMORED_CABINET_IMAGE } from "../content/armored-valera.js";
+import { armoredIntroPending, armoredPresentation, stopArmoredIntro, strikeArmoredValera, updateArmoredIntro } from "./armored-valera.js";
+import { armoredNearMiss, cancelRewind, clearTimeMachineGreeting, renderTimeMachineReel, resumeRewind, timeMachineControl, timeMachineLine } from "./time-machine.js";
+import { isFreePlay } from "../game-variants.js";
 
 let challengeTimeout;
 let slotAnimation;
@@ -32,41 +36,54 @@ function currentStrikes() {
 }
 
 function renderSlot(play, round) {
+  const armored = isArmoredSlot(state);
+  if (armored) updateArmoredIntro();
+  const armor = armored ? armoredPresentation() : {};
   const stage = document.createElement("div");
   stage.className = "slot-stage";
   const cabinet = document.createElement("div");
   cabinet.className = "slot-cabinet";
-  const hits = currentStrikes();
+  const hits = armored ? 0 : currentStrikes();
   const destroyed = hits >= CONFIG.slot.DAMAGE_HITS[2];
-  const defense = state.slot.adDefense;
+  const defense = armored ? null : state.slot.adDefense;
   const locked = Boolean(defense?.active);
-  const spinLocked = locked || Boolean(defense?.installed);
+  const spinLocked = locked || Boolean(defense?.installed) ||
+    (armored && (armoredIntroPending() || round?.rewindSelecting || round?.rewind));
   const damage = CONFIG.slot.DAMAGE_HITS.filter(limit => hits >= limit).length;
   cabinet.dataset.damage = String(damage);
-  if (state.hammer.held && !round?.endAt && !destroyed && !locked) {
+  if (armored) {
+    cabinet.classList.add("armored");
+    if (armor.impact) cabinet.classList.add("armored-impact");
+  }
+  if (state.hammer.held && !round?.endAt && !destroyed && !locked && !(armored && spinLocked)) {
     cabinet.setAttribute("role", "button");
     cabinet.setAttribute("aria-label", "Ударить Валеру");
     cabinet.tabIndex = 0;
     cabinet.addEventListener("click", strikeSlot);
     cabinet.addEventListener("keydown", event => {
-      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); strikeSlot(); }
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        if (!event.repeat || !armored) strikeSlot();
+      }
     });
   }
   const cabinetSprite = new Image();
   cabinetSprite.className = "slot-cabinet-sprite";
-  cabinetSprite.src = destroyed ? "assets/images/games/slot-cabinet-destroyed.png" : "assets/images/games/slot-cabinet.png";
+  cabinetSprite.src = armored ? ARMORED_CABINET_IMAGE
+    : destroyed ? "assets/images/games/slot-cabinet-destroyed.png" : "assets/images/games/slot-cabinet.png";
   cabinetSprite.alt = "";
   cabinetSprite.width = 1122;
   cabinetSprite.height = 1402;
   const reels = document.createElement("div");
   reels.className = `slot-reels${round?.endAt ? " spinning" : ""}`;
   const initialSymbols = ["carrot", "banana", "red-bauble"];
-  reels.append(...(round?.endAt ? initialSymbols : round?.symbols ?? initialSymbols).map(symbolIcon));
+  const symbols = round?.endAt ? initialSymbols : round?.symbols ?? initialSymbols;
+  reels.append(...symbols.map((symbol, index) => armored ? renderTimeMachineReel(round, symbol, index) : symbolIcon(symbol)));
   const options = document.createElement("div");
   options.className = "stakes";
   options.append(...stakes.map(option => {
     const stakeButton = button(option.label, "button green", () => {
-      if (state.slot.adDefense?.active || state.slot.adDefense?.installed) return;
+      if (spinLocked) return;
       state.slot.stake = option.id;
       save();
       refreshChallenge("slot");
@@ -79,6 +96,12 @@ function renderSlot(play, round) {
   const spinButton = button(round?.endAt ? SLOT_TEXT.SPINNING : SLOT_TEXT.SPIN(selected.amount()), "button gold", spinSlot);
   spinButton.disabled = spinLocked || destroyed || Boolean(round?.endAt) || !canPlay(selected.amount());
   cabinet.append(cabinetSprite);
+  if (armor.impact) {
+    const sparks = document.createElement("span");
+    sparks.className = "armored-sparks";
+    sparks.setAttribute("aria-hidden", "true");
+    cabinet.append(sparks);
+  }
   if (!destroyed) cabinet.append(reels);
   if (damage === 1 || damage === 2) {
     const cracks = new Image();
@@ -90,6 +113,7 @@ function renderSlot(play, round) {
   if (state.hammer.held) {
     const hammer = symbolIcon("hammer");
     hammer.className = "held-hammer";
+    if (armor.hammerWiggle) hammer.classList.add("hammer-wiggle");
     cabinet.append(hammer);
   }
   if (defense?.installed && !defense.returnLineShown && $("startup-loader").hidden) {
@@ -97,12 +121,20 @@ function renderSlot(play, round) {
     hitLine = "Валера: " + ADBLOCK_TEXT.VALERA_RETURN;
     save();
   }
-  const line = locked ? "Валера: " + DEFENSE_ACTIVE : hitLine || (defense?.installed ? "Валера: " + ADBLOCK_TEXT.VALERA_REFUSES : "");
+  const line = armored ? (armor.line ? "Валера: " + armor.line : "") :
+    locked ? "Валера: " + DEFENSE_ACTIVE : hitLine || (defense?.installed ? "Валера: " + ADBLOCK_TEXT.VALERA_REFUSES : "");
   if (line) {
     $("challenge-result").textContent = line;
     $("challenge-result").dataset.outcome = "";
   }
+  const clockLine = timeMachineLine(round, armoredIntroPending());
+  if (clockLine) {
+    $("challenge-result").textContent = clockLine;
+    $("challenge-result").dataset.outcome = "";
+  }
   stage.append(cabinet);
+  const timeMachine = timeMachineControl(round);
+  if (timeMachine) stage.append(timeMachine);
   play.replaceChildren(stage, $("challenge-result"), options, spinButton);
   if (locked) showValeraAds();
   else clearValeraAds();
@@ -137,23 +169,31 @@ function renderSlot(play, round) {
 }
 
 function spinSlot() {
-  const defense = state.slot.adDefense;
-  if (defense?.active || defense?.installed || currentStrikes() >= CONFIG.slot.DAMAGE_HITS[2] || state.slot.round?.endAt) return;
+  const armored = isArmoredSlot(state);
+  const defense = armored ? null : state.slot.adDefense;
+  if (defense?.active || defense?.installed || (!armored && currentStrikes() >= CONFIG.slot.DAMAGE_HITS[2]) ||
+      (armored && (!state.slot.armored || armoredIntroPending() || state.slot.round?.rewind || state.slot.round?.rewindSelecting)) ||
+      state.slot.round?.endAt) return;
   const option = stakes.find(stake => stake.id === state.slot.stake);
   const amount = option.amount();
   if (!debit(amount)) return;
   hitLine = "";
+  if (armored) {
+    clearTimeMachineGreeting();
+    state.slot.armored.lastHitLine = null;
+  }
   const attempt = ++state.slot.attempts;
-  const outcome = slotOutcome(state, attempt, option.id);
-  const nearMiss = takeNearMiss("slot", attempt, outcome);
+  const armorSymbols = armored ? armoredNearMiss(attempt) : null;
+  const outcome = armorSymbols ? "lose" : slotOutcome(state, attempt, option.id);
+  const nearMiss = armored ? Boolean(armorSymbols) : takeNearMiss("slot", attempt, outcome);
   state.slot.round = {
     amount, outcome, nearMiss, endAt: Date.now() + (nearMiss ? CONFIG.slot.NEAR_MISS_MS : CONFIG.slot.SPIN_MS),
-    symbols: nearMiss ? ["jackpot", "jackpot", pick(SLOT_REEL_SYMBOLS)] : outcome === "lose"
+    symbols: armorSymbols ?? (nearMiss ? ["jackpot", "jackpot", pick(SLOT_REEL_SYMBOLS)] : outcome === "lose"
       ? [pick(SLOT_REEL_SYMBOLS), pick(SLOT_REEL_SYMBOLS), pick(SLOT_REEL_SYMBOLS)]
-      : Array(3).fill((outcome === "jackpot" || outcome === "real") ? "jackpot" : pick(SLOT_WIN_SYMBOLS))
+      : Array(3).fill((outcome === "jackpot" || outcome === "real") ? "jackpot" : pick(SLOT_WIN_SYMBOLS)))
   };
   const symbols = state.slot.round.symbols;
-  if (nearMiss) {
+  if (nearMiss && !armored) {
     const changedIndex = pick([0, 1, 2]);
     [symbols[changedIndex], symbols[2]] = [symbols[2], symbols[changedIndex]];
   }
@@ -167,6 +207,7 @@ function spinSlot() {
 }
 
 function cancelChallengeAnimation() {
+  cancelRewind();
   clearTimeout(challengeTimeout);
   clearInterval(slotAnimation);
   stopGameSound(slotSound);
@@ -174,6 +215,10 @@ function cancelChallengeAnimation() {
 
 function resumeChallengeAnimation() {
   const round = state.slot.round;
+  if (round?.rewind) {
+    resumeRewind();
+    return;
+  }
   if (!round?.endAt) return;
   clearTimeout(challengeTimeout);
   challengeTimeout = setTimeout(() => {
@@ -183,7 +228,8 @@ function resumeChallengeAnimation() {
     const line = challengeResultLine("slot", round.outcome, state.slot.attempts, round.outcome === "real" || round.outcome === "win" ? winPayout(round.amount, round.outcome) : 0);
     round.result = "Валера: " + line;
     delete round.endAt;
-    settleResult("slot", round.outcome, round.amount);
+    const paid = settleResult("slot", round.outcome, round.amount);
+    if (isArmoredSlot(state)) round.paid = paid;
     recordEvent("attempt", "slot");
     offerRecoveryCard("slot");
     save();
@@ -197,6 +243,11 @@ function stopReelRendering() {
 
 function strikeSlot() {
   if (state.activeTab !== "slot" || !state.hammer.held || state.slot.round?.endAt || state.pendingSpin || victoryActive()) return;
+  if (isArmoredSlot(state)) {
+    if (state.slot.round?.rewind || state.slot.round?.rewindSelecting) return;
+    strikeArmoredValera();
+    return;
+  }
   const defense = state.slot.adDefense;
   if (defense?.active) return;
   const total = CONFIG.slot.DAMAGE_HITS[2];
@@ -204,7 +255,7 @@ function strikeSlot() {
   const phrase = VALERA_HITS[Math.floor((strikes - 1) * (VALERA_HITS.length - 1) / (total - 1))];
   hitLine = "Валера: " + (strikes === CONFIG.valeraAds.WARNING_HIT ? WARNING : phrase);
   if (defense) defense.strikes = strikes < total ? strikes : null;
-  else if (strikes === CONFIG.valeraAds.ACTIVATE_HIT) {
+  else if (!isFreePlay(state) && strikes === CONFIG.valeraAds.ACTIVATE_HIT) {
     state.slot.adDefense = { active: true, strikes };
     startScratchEvents(state);
     relocateSlotRecoveryCards();
@@ -215,11 +266,11 @@ function strikeSlot() {
     state.hammer.held = false;
     state.hammer.used = true;
     recordEvent("hammer");
-    if ("slot" in state.digits) {
+    if ("slot" in state.digits && !isFreePlay(state)) {
       forfeitBalance();
       offerRecoveryCard("slot");
       hitLine += " " + VALERA_TEXT.FINE;
-    } else settleResult("slot", "jackpot", 0);
+    } else if (!("slot" in state.digits)) settleResult("slot", "jackpot", 0);
     hitLine += " " + VALERA_TEXT.CLOSED;
   }
   save();
@@ -230,6 +281,8 @@ function strikeSlot() {
 }
 
 function leaveSlot(reset = false) {
+  clearTimeMachineGreeting();
+  stopArmoredIntro();
   clearValeraAds();
   hitLine = !reset && strikes >= CONFIG.slot.DAMAGE_HITS[2] ? VALERA_TEXT.RESTORED : "";
   strikes = 0;

@@ -3,11 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#211047">
+  <meta id="game-theme-color" name="theme-color" content="#211047">
   <title>Подарка.нет</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <style>
+    :root { --game-max-width: 480px; }
     .booting { background: #170e32; color: #fff3ed; }
     .booting .game { visibility: hidden; }
     #startup-loader {
@@ -23,6 +24,11 @@
       text-align: center;
     }
     #startup-loader[hidden] { display: none; }
+    #startup-loader.level-loading {
+      width: 100%;
+      max-width: var(--game-max-width);
+      margin-inline: auto;
+    }
     .startup-content { width: min(100%, 340px); }
     .startup-brand { margin: 0 0 24px; font-size: 1.65rem; font-weight: 900; }
     .startup-brand span { color: #ffd568; }
@@ -57,6 +63,69 @@
       letter-spacing: .15em;
     }
     .startup-signature img { width: 34px; height: auto; }
+    :root[data-level="2"].booting { background: #051837; color: #eefbff; }
+    :root[data-level="2"] #startup-loader {
+      background:
+        radial-gradient(ellipse at 50% 34%, #1a69e8 0%, #08357e 46%, #051836 83%);
+      color: #eefbff;
+    }
+    :root[data-level="2"] .startup-brand span { color: #9deaff; }
+    :root[data-level="2"] .startup-spinner { border-color: #9cecff54; border-top-color: #f0fbff; border-right-color: #67d9ff; }
+    :root[data-level="2"] .startup-signature { color: #b7dfff; }
+    :root[data-level="3"].booting { background: #28100e; color: #fff3e5; }
+    :root[data-level="3"] #startup-loader {
+      isolation: isolate;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse at 86% 100%, #d8481a88, transparent 56%),
+        radial-gradient(ellipse at 33% 79%, #b24b18, #672a1c 48%, #28100e 86%);
+      color: #fff3e5;
+    }
+    :root[data-level="3"] .startup-brand span { color: #ffce90; }
+    :root[data-level="3"] .startup-spinner { border-color: #ffbb855c; border-top-color: #fff3dc; border-right-color: #ff904d; }
+    :root[data-level="3"] .startup-signature { color: #ffe1c1; }
+    @media (prefers-reduced-motion: no-preference) {
+      :root[data-level="3"] #startup-loader.level-loading::before,
+      :root[data-level="3"] #startup-loader.level-loading::after {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        inset: 0;
+        pointer-events: none;
+        animation-duration: calc(var(--level-loading-duration) * .82);
+        animation-fill-mode: both;
+      }
+      :root[data-level="3"] #startup-loader.level-loading::before {
+        background:
+          linear-gradient(143deg, #ddfcffbf 0 3%, transparent 3.4% 12%, #c1f3ff70 12.2% 12.8%, transparent 13%) top left / 68% 46% no-repeat,
+          linear-gradient(226deg, #deffffb3 0 4%, transparent 4.4% 14%, #a1e8ff80 14.3% 15%, transparent 15.3%) top right / 62% 44% no-repeat,
+          radial-gradient(ellipse at 0% 50%, #b7edff75, transparent 38%),
+          radial-gradient(ellipse at 100% 80%, #b7edff80, transparent 41%),
+          radial-gradient(ellipse at 50% 34%, #154da4, #082958 56%, #051836 86%);
+        animation-name: thaw-ice;
+        animation-timing-function: ease-in-out;
+      }
+      :root[data-level="3"] #startup-loader.level-loading::after {
+        background:
+          radial-gradient(ellipse at 9% 29%, #dbfcff 0 2px, #82cffb80 3px, transparent 6px),
+          radial-gradient(ellipse at 19% 46%, #d1f6ff 0 1px, #82cffb80 2px, transparent 4px),
+          radial-gradient(ellipse at 88% 35%, #e1fbff 0 2px, #82cffb80 3px, transparent 6px),
+          radial-gradient(ellipse at 81% 58%, #d1f6ff 0 1px, #82cffb80 2px, transparent 4px),
+          radial-gradient(ellipse at 94% 63%, #e1fbff 0 2px, #82cffb80 3px, transparent 6px);
+        animation-name: thaw-droplets;
+        animation-timing-function: ease-in;
+      }
+    }
+    @keyframes thaw-ice {
+      0%, 12% { clip-path: polygon(0 0, 100% 0, 100% 100%, 83% 100%, 67% 100%, 47% 100%, 28% 100%, 11% 100%, 0 100%); opacity: 1; }
+      58% { clip-path: polygon(0 0, 100% 0, 100% 76%, 83% 64%, 67% 69%, 47% 50%, 28% 63%, 11% 54%, 0 72%); opacity: .8; }
+      100% { clip-path: polygon(0 0, 100% 0, 100% 0, 83% 0, 67% 0, 47% 0, 28% 0, 11% 0, 0 0); opacity: 0; }
+    }
+    @keyframes thaw-droplets {
+      0%, 24% { opacity: 0; transform: translateY(0); }
+      45% { opacity: .8; }
+      85%, 100% { opacity: 0; transform: translateY(34%); }
+    }
     @media (prefers-reduced-motion: reduce) { .startup-spinner { animation: none; } }
   </style>
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900;1000&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
@@ -75,7 +144,13 @@
   <main class="game">
     <div class="room" aria-hidden="true"></div>
     <header class="topbar">
-      <strong>Подарка<span>.нет</span></strong>
+      <div class="level-heading">
+        <button id="level-title" type="button" disabled>Подарка<span>.нет<span id="level-suffix"></span></span></button>
+        <details class="level-picker" id="level-picker" hidden>
+          <summary aria-label="Выбрать уровень"><span class="level-picker-icon" aria-hidden="true"></span></summary>
+          <div class="level-options" id="level-options" aria-label="Открытые уровни"></div>
+        </details>
+      </div>
       <div class="topbar-actions">
         <details class="sound-settings" id="sound-settings">
           <summary class="sound-toggle" id="sound-toggle" aria-label="Настройки звука" title="Настройки звука">🔊</summary>
@@ -123,7 +198,13 @@
         <h2 id="achievement-title"></h2>
         <form method="dialog"><button class="paper-close" type="submit" aria-label="Закрыть">×</button></form>
       </header>
-      <p id="achievement-department"></p><p id="achievement-count"></p>
+      <p id="achievement-department"></p>
+      <div class="achievement-summary">
+        <p id="achievement-count"></p>
+        <button id="usb-drive" type="button" hidden aria-label="Флешка" aria-haspopup="dialog" aria-controls="usb-dialog">
+          <span class="usb-stick" aria-hidden="true"><span>Флешка</span></span>
+        </button>
+      </div>
       <ul id="achievement-list"></ul><p id="achievement-footnote"></p>
     </dialog>
     <section class="screen challenge-screen" id="games" aria-label="Испытания" hidden>
@@ -200,13 +281,15 @@
           <span class="balance"><img src="assets/images/games/icon-win.png" alt=""> <span id="balance"></span> монет</span>
           <span class="attempts" id="attempts"></span>
         </div>
-        <div class="wheel-stage" aria-hidden="true">
-          <div class="wheel-rim">
+        <div class="wheel-stage" id="wheel-stage">
+          <div class="wheel-rim" aria-hidden="true">
             <div class="wheel-disk" id="disk">
               <img class="wheel-base" src="assets/images/games/wheel-base.png" alt="">
+              <div id="level-wheel-face" class="level-wheel-face" hidden></div>
             </div>
           </div>
           <img class="wheel-arrow" id="arrow" src="assets/images/games/wheel-arrow.png" alt="">
+          <button id="wheel-sector-handle" type="button" aria-label="Граница сектора джекпота" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown" hidden></button>
         </div>
         <p class="result" id="result" role="status"></p>
         <div class="stakes" id="stakes" role="group" aria-label="Ставка"></div>
@@ -215,7 +298,7 @@
       </div>
     </section>
 
-    <dialog class="wheel-welcome scratch-license" id="scratch-license" aria-labelledby="scratch-license-title">
+    <dialog class="scratch-license" id="scratch-license" aria-labelledby="scratch-license-title">
       <span class="adblock-logo" aria-hidden="true">✓</span>
       <h2 id="scratch-license-title"></h2>
       <p>Поздравляем! Вы получили бессрочную лицензию на блокировщик рекламы.</p>
@@ -226,7 +309,7 @@
         <dt>Защищаемых устройств</dt><dd>1</dd>
       </dl>
       <p class="scratch-license-note">Для установки блокировщика перейдите в меню испытаний. Валера не одобряет вашу покупку.*</p>
-      <button class="button gold" id="claim-scratch-license" type="button">Забрать лицензию</button>
+      <button class="victory-label" id="claim-scratch-license" type="button">Забрать лицензию</button>
     </dialog>
 
     <dialog class="retro-window adblock-installer" id="adblock-installer" aria-labelledby="adblock-title">
@@ -307,10 +390,21 @@
       </form>
     </dialog>
 
+    <dialog class="item-reward" id="item-reward" aria-labelledby="item-reward-name" aria-describedby="item-reward-description">
+      <form class="victory-reveal" id="item-reward-form">
+        <span class="victory-digit"><img id="item-reward-image" alt=""></span>
+        <div class="reward-copy">
+          <h2 id="item-reward-name"></h2>
+          <p id="item-reward-description"></p>
+        </div>
+        <button class="victory-label" id="item-reward-claim" type="submit" autofocus></button>
+      </form>
+    </dialog>
+
     <div class="victory" id="victory" hidden>
       <div class="victory-reveal" role="status">
         <span class="victory-digit" id="victory-digit"></span>
-        <div class="hammer-reward-copy" id="hammer-reward-copy" hidden>
+        <div class="reward-copy" id="hammer-reward-copy" hidden>
           <h2 id="hammer-reward-title"></h2>
           <p id="hammer-reward-tip"></p>
         </div>
@@ -322,6 +416,33 @@
       <button type="button" data-tab="chat" aria-controls="chat">💬 Поддержка <span id="chat-badge" hidden></span></button>
       <button type="button" data-tab="games" aria-controls="games">🎡 Испытания</button>
     </nav>
+    <section class="screen" id="level-entry" hidden>
+      <div class="level-center">
+        <img src="assets/images/ui/gmpero-hedgehog.png" alt="" width="108" height="82">
+        <h1 id="level-name"></h1>
+      </div>
+    </section>
+    <dialog id="usb-dialog" class="retro-window" aria-labelledby="disk-title">
+      <header class="retro-titlebar">
+        <strong id="disk-title">Съёмный диск (E:)</strong>
+        <button class="retro-close" id="disk-close" type="button" aria-label="Закрыть диск">×</button>
+      </header>
+      <div id="disk-files">
+        <button id="zip-file" type="button"><span class="zip-icon" aria-hidden="true"></span>Подарок.zip</button>
+      </div>
+      <form id="zip-form" hidden>
+        <label for="zip-code">Введите пароль для архива <b>Подарок.zip</b></label>
+        <input id="zip-code" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" spellcheck="false" aria-describedby="zip-error">
+        <div id="zip-error" role="alert"></div>
+        <div class="zip-actions"><button type="submit">ОК</button><button type="button" id="zip-cancel">Отмена</button></div>
+      </form>
+      <div id="extract" hidden>
+        <div id="extract-line" role="status"></div>
+        <progress id="extract-bar" max="100" value="0" aria-label="Распаковка"></progress>
+        <output id="extract-percent"></output>
+        <button id="extract-retry" type="button" hidden>Повторить</button>
+      </div>
+    </dialog>
   </main>
   <script>
     (() => {

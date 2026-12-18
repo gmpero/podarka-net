@@ -15,12 +15,17 @@ import { ROBOT_CHECK } from "../content/robot-check.js";
 import { openRobotCheck, robotCheckAvailable } from "../robot-check.js";
 import { canPlay, debit } from "../economy.js";
 import { challengeResultLine } from "../progression.js";
-import { playScratchSound } from "../audio.js";
+import { playScratchSound, stopScratchSound } from "../audio.js";
 import { symbolIcon, symbolName, renderFixedCost } from "../game-ui.js";
+import { LEVEL_SCRATCH } from "../content/level-scratch.js";
+import { levelScratchCanClaim } from "./level-scratch-card.js";
+import { buyLevelScratch, claimLevelScratch, discardLevelScratch, revealLevelScratch } from "./level-scratch.js";
+import { usesLevelTwo } from "../game-variants.js";
 
 const SCRATCH_SYMBOLS = ["win", "bonus", "lose", "red-bauble", "green-bauble", ...Object.keys(SCRATCH_ART_NAMES)];
 
 function buyScratch() {
+  if (usesLevelTwo(state, "scratch")) return buyLevelScratch();
   const { round, special } = state.scratch;
   if (special?.pendingCheck || (round && !round.result) || !debit(CONFIG.scratch.SCRATCH_COST)) return;
   const attempt = ++state.scratch.attempts;
@@ -58,12 +63,20 @@ function scratchSymbols(attempt, random = Math.random, outcome = scratchOutcome(
 }
 
 function revealScratch(index, cell) {
-  if (state.pendingSpin || state.slot.round?.endAt || isVictoryActive(state)) return;
+  if (state.pendingSpin || state.slot.round?.endAt || state.slot.round?.rewind || isVictoryActive(state)) return;
   const round = state.scratch.round;
   if (!round || round.result || !Number.isInteger(index) || !round.symbols[index] || round.revealed.includes(index)) return;
+  const claimWasReady = levelScratchCanClaim(round);
   round.revealed.push(index);
   cell.querySelector("canvas")?.remove();
   cell.setAttribute("aria-label", scratchSymbolName(round.symbols[index]));
+  if (round.mode === "level2") {
+    if (!revealLevelScratch(round, index, claimWasReady) && !claimWasReady && levelScratchCanClaim(round)) {
+      $("claim-scratch").hidden = false;
+      $("challenge-result").textContent = LEVEL_SCRATCH.ready;
+    }
+    return;
+  }
   if (round.revealed.length === round.symbols.length) {
     const special = state.scratch.special;
     if (round.countsForSpecial) special.completed++;
@@ -72,6 +85,7 @@ function revealScratch(index, cell) {
       round.result = SCRATCH_TEXT.CHECK(special.pendingCheck);
     } else if (round.outcome === "license") {
       special.licensed = true;
+      special.licenseSoundPending = true;
       round.result = SCRATCH_TEXT.LICENSE;
     } else {
       const payout = settleResult("scratch", round.outcome, round.amount);
@@ -107,8 +121,10 @@ function renderScratch(play, round) {
   setScratching(false);
   const stage = document.createElement("div");
   stage.className = "scratch-stage";
-  const pendingCheck = state.scratch.special?.pendingCheck;
-  const availableCheck = robotCheckAvailable();
+  const level2 = usesLevelTwo(state, "scratch");
+  const level2Card = round?.mode === "level2";
+  const pendingCheck = !level2 && state.scratch.special?.pendingCheck;
+  const availableCheck = !level2 && robotCheckAvailable();
   const buy = availableCheck
     ? button(ROBOT_CHECK.START, "button gold", openRobotCheck)
     : button(round?.result ? SCRATCH_TEXT.NEXT : SCRATCH_TEXT.BUY, "button gold", buyScratch);
@@ -116,28 +132,42 @@ function renderScratch(play, round) {
   buy.disabled = !availableCheck && (Boolean(pendingCheck || (round && !round.result)) || !canPlay(CONFIG.scratch.SCRATCH_COST));
   if (availableCheck) $("challenge-result").textContent = ROBOT_CHECK.PROMPT;
   else if (pendingCheck) $("challenge-result").textContent = SCRATCH_TEXT.CHECK(pendingCheck);
+  else if (level2 && !round && canPlay(CONFIG.scratch.SCRATCH_COST)) $("challenge-result").textContent = LEVEL_SCRATCH.description;
+  else if (levelScratchCanClaim(round)) $("challenge-result").textContent = LEVEL_SCRATCH.ready;
+  else if (level2Card && !round.result) $("challenge-result").textContent = LEVEL_SCRATCH.description;
   const grid = document.createElement("div");
   grid.className = "scratch-grid";
+  if (level2Card && round.result) grid.dataset.finished = "true";
   grid.setAttribute("role", "group");
   grid.setAttribute("aria-label", SCRATCH_TEXT.GRID);
   for (let index = 0; index < (round?.symbols.length ?? CONFIG.scratch.CELLS); index++) {
     const symbol = round?.symbols[index];
     const revealed = round?.revealed.includes(index);
     const cell = button("", "scratch-cell", event => {
-      if (event.detail === 0) revealScratch(index, cell);
+      if (event.detail === 0 && state.scratch.round === round) revealScratch(index, cell);
     });
     cell.dataset.index = index;
-    cell.disabled = !round;
+    cell.disabled = !round || Boolean(level2Card && round.result);
+    if (level2Card && round.bombIndex === index && round.blastUntil > Date.now()) cell.classList.add("scratch-burst");
     cell.setAttribute("aria-label", revealed ? scratchSymbolName(symbol) : SCRATCH_TEXT.CELL(index + 1));
     if (symbol) cell.append(scratchSymbol(symbol));
     if (!revealed) cell.append(scratchFoil());
     grid.append(cell);
   }
-  bindScratchGesture(grid);
+  bindScratchGesture(grid, round);
   stage.append(grid);
   const cost = renderFixedCost(CONFIG.scratch.SCRATCH_COST);
   if (availableCheck) cost.hidden = true;
-  play.replaceChildren(stage, $("challenge-result"), cost, buy);
+  let action = buy;
+  if (level2Card && !round.result) {
+    action = document.createElement("div");
+    action.className = "level-scratch-actions";
+    const claim = button(LEVEL_SCRATCH.take, "button gold", () => claimLevelScratch(round));
+    claim.id = "claim-scratch";
+    claim.hidden = !levelScratchCanClaim(round);
+    action.append(claim, button(LEVEL_SCRATCH.discard, "button green", () => discardLevelScratch(round)));
+  }
+  play.replaceChildren(stage, $("challenge-result"), cost, action);
 }
 
 function scratchFoil() {
@@ -164,7 +194,7 @@ function scratchFoil() {
   return foil;
 }
 
-function bindScratchGesture(grid) {
+function bindScratchGesture(grid, round) {
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   let lastFeedback = -Infinity;
   let pointerId;
@@ -188,6 +218,7 @@ function bindScratchGesture(grid) {
     ).onfinish = () => flake.remove();
   }
   function scratchTo(x, y) {
+    if (state.scratch.round !== round || round?.result) return;
     const dx = x - previous.x;
     const dy = y - previous.y;
     const samples = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 7));
@@ -237,10 +268,15 @@ function bindScratchGesture(grid) {
     if (event.pointerId !== pointerId) return;
     scratchTo(event.clientX, event.clientY);
   });
-  grid.addEventListener("lostpointercapture", () => {
+  function finishGesture(event) {
+    if (event.pointerId !== pointerId) return;
     pointerId = undefined;
     setScratching(false);
-  });
+    if (round?.mode === "level2") stopScratchSound();
+  }
+  grid.addEventListener("pointerup", finishGesture);
+  grid.addEventListener("pointercancel", finishGesture);
+  grid.addEventListener("lostpointercapture", finishGesture);
 }
 
 export { renderScratch, buyScratch, revealScratch, scratchSymbols };

@@ -2,6 +2,7 @@ import { gameEffectRunning } from "./game-activity.js";
 import { CONFIG } from "../game.config.js";
 import { CHAT_SERIES } from "./content/chat.js";
 import { SCRITCHY_AD } from "./content/valera-ads.js";
+import { MATH_AD } from "./content/level-wheel.js";
 import { ROBOT_CHECK } from "./content/robot-check.js";
 import { $ } from "./dom.js";
 import { state, save } from "./state.js";
@@ -9,6 +10,12 @@ import { playEffect } from "./audio.js";
 import { isVictoryActive } from "./rules.js";
 import { personalization } from "./personalization.js";
 import { FEMALE_GUEST_LINES } from "./content/chat.js";
+import { LEVEL_STORY } from "./content/level-story.js";
+import { LEVEL_BOXES } from "./content/level-boxes.js";
+import { giftNumber } from "./progression.js";
+import { issueArchivePassword } from "./state.js";
+import { recordEvent, renderAchievementUI } from "./achievements.js";
+import { renderScreen } from "./navigation-hooks.js";
 
 let previousTick;
 let lastState;
@@ -30,8 +37,8 @@ export function markChatRead() {
 }
 
 function finaleHintNeeded() {
-  return state.storyComplete && !(state.hints.dossier?.index >= 2 || state.hints.jackpot?.index >= 2) &&
-    ["cards", "support", "games", "hammer", "slot", "jackpot"].some(key => !state.achievements[key]);
+  return state.global.current === 1 && state.storyComplete && !state.events.diskFound &&
+    !(state.hints.dossier?.index >= 2 || state.hints.jackpot?.index >= 2);
 }
 
 function canSend(id, recoveryCard) {
@@ -46,8 +53,8 @@ function seriesLines(id) {
   const [name, lines, reply] = CHAT_SERIES[id];
   const messages = lines.map((line, index) => ["guest",
     (personalization.gender === "female" && FEMALE_GUEST_LINES[id]?.[index]) || line, name]);
-  if (id !== "finale") messages.unshift(["system", "К чату подключился " + name]);
-  return [...messages, ["system", name + " забанен"], ["bot", reply, "admin"]];
+  messages.unshift(["system", id === "finale" ? name + " присоединился к чату." : "К чату подключился " + name]);
+  return [...messages, ["system", id === "finale" ? name + " заблокирован." : name + " забанен"], ["bot", reply, "admin"]];
 }
 
 function flushChatSounds() {
@@ -60,7 +67,7 @@ function flushChatSounds() {
 
 function addIncoming(id, type, text, name) {
   state.incoming.push({ type, text, name, chatStep: state.chatStep, order: state.support.messages.length });
-  if (state.activeTab !== "chat" && type !== "system") {
+  if (state.activeTab !== "chat" && type !== "system" && type !== "user") {
     state.unread++;
     if (!announced.has(id)) {
       announced.add(id);
@@ -68,6 +75,105 @@ function addIncoming(id, type, text, name) {
     }
     renderChatBadge();
   }
+}
+
+function storyScene() {
+  const level = state.global.current;
+  if (level > 1 && state.events.playIntro) {
+    const intro = level === 2 ? "secondIntro" : "thirdIntro";
+    if (storyEntry(intro)) return intro;
+  }
+  if (state.storyComplete || !state.gamesUnlocked || !giftNumber()) return;
+  if (level === 1 && (!state.numberSent || state.events.firstEnding)) return "firstEnding";
+  if (level === 2) return "secondEnding";
+}
+
+function storyEntry(scene) {
+  return LEVEL_STORY[scene]?.[state.events[scene]?.cursor ?? 0];
+}
+
+function localized(entry) {
+  return (personalization.gender === "female" && entry.femaleText) || entry.text;
+}
+
+export function storyInProgress() {
+  return Boolean(storyScene());
+}
+
+export function storyChoices() {
+  return storyEntry(storyScene())?.choices?.map(localized) ?? [];
+}
+
+export function storySupportIsTyping() {
+  const scene = storyScene();
+  return storyEntry(scene)?.type === "bot" && state.events[scene]?.nextAt != null;
+}
+
+export function storyIsAdvancing() {
+  const entry = storyEntry(storyScene());
+  return Boolean(entry && !entry.choices);
+}
+
+export function supportReplyDelay() {
+  return state.global.current === 2 ? CONFIG.chat.SECOND_LEVEL_TYPING_DELAY_MS : CONFIG.chat.CHAT_TYPING_DELAY_MS;
+}
+
+function advanceScene(scene, now) {
+  const progress = state.events[scene] ??= { cursor: 0 };
+  progress.cursor++;
+  const next = storyEntry(scene);
+  const delay = next?.type === "bot" ? supportReplyDelay() : CONFIG.chat.SERIES_LINE_MS;
+  progress.nextAt = next && !next.choices ? now + (next.delay ?? delay) : null;
+}
+
+export function chooseStoryReply(index) {
+  const scene = storyScene();
+  const choice = storyEntry(scene)?.choices?.[index];
+  if (!choice) return false;
+  addIncoming(scene, "user", localized(choice));
+  advanceScene(scene, Date.now());
+  if (choice.unlockGames) state.gamesUnlocked = true;
+  save();
+  if (choice.unlockGames) renderScreen();
+  return true;
+}
+
+function unlockCompletedThirdIntro() {
+  if (state.global.current !== 3 || state.gamesUnlocked || !state.events.playIntro ||
+      !(state.events.thirdIntro?.cursor >= LEVEL_STORY.thirdIntro.length)) return false;
+  state.gamesUnlocked = true;
+  return true;
+}
+
+function tickStory(now) {
+  const scene = storyScene();
+  const entry = storyEntry(scene);
+  if (!entry) {
+    if (!unlockCompletedThirdIntro()) return false;
+    save();
+    return true;
+  }
+  if (entry.choices || (state.events[scene]?.nextAt ?? 0) > now ||
+      state.replyAt !== null || state.nextPhraseAt !== null) return false;
+  let text = localized(entry);
+  if (entry.action === "sendNumber") {
+    text = giftNumber();
+    state.numberSent = true;
+  } else if (entry.action === "archivePassword") {
+    text = "Пароль от архива с подарком: " + issueArchivePassword(state) + ".";
+  } else if (entry.action === "completeArchive") {
+    state.storyComplete = true;
+    recordEvent("story");
+  } else if (entry.action === "finalPassword") {
+    text += CONFIG.story.FINAL_PASSWORD;
+    state.global.finished = true;
+    recordEvent("finalPassword");
+  }
+  addIncoming(scene, entry.type, text, entry.name);
+  advanceScene(scene, now);
+  unlockCompletedThirdIntro();
+  save();
+  return true;
 }
 
 function syncNotificationState() {
@@ -91,14 +197,46 @@ export function recordValeraAdClose() {
   save();
 }
 
+export function announceWheelMathAd() {
+  if (state.global.current !== 2 || state.spinCount < 10 || state.items.owned.compass || state.events.wheelMathAd) return;
+  syncNotificationState();
+  state.events.wheelMathAd = true;
+  addIncoming(MATH_AD.type, MATH_AD.type, MATH_AD.text);
+}
+
 export function announceRobotCheckHint(number) {
   syncNotificationState();
   addIncoming("robot-check-" + number, "guest", ROBOT_CHECK.HINTS[number], CHAT_SERIES.slot[0]);
 }
 
+function sendBoxHint() {
+  if (state.global.current !== 2 || state.boxes.attempts < 20 || state.items.unlocked.timeMachine ||
+      state.items.owned.timeMachine || storyInProgress() || state.replyAt !== null || state.nextPhraseAt !== null) return false;
+  const armor = state.slot.armored;
+  if (armor?.hits >= 3) return false;
+  const id = armor ? "boxesTryArmor" : "boxesVisitValera";
+  if (state.events[id]) return false;
+  state.events[id] = true;
+  addIncoming(id, "bot", LEVEL_BOXES.hints[id]);
+  save();
+  return true;
+}
+
 export function tickChatEvents(renderChat, elapsed) {
-  if (!state.agreement.accepted || !$("startup-loader").hidden || document.hidden) return;
+  if (!state.agreement.accepted || !$("startup-loader").hidden || $("usb-dialog").classList.contains?.("archive-expanding") || document.hidden) return;
   syncNotificationState();
+  const gamesWereUnlocked = state.gamesUnlocked;
+  const storyUpdated = tickStory(Date.now());
+  const hintSent = !storyUpdated && sendBoxHint();
+  if (state.gamesUnlocked !== gamesWereUnlocked) renderScreen();
+  else if ((storyUpdated || hintSent) && state.activeTab === "chat") {
+    renderChat();
+    renderAchievementUI(false);
+  }
+  if (state.global.current > 1 || storyInProgress()) {
+    flushChatSounds();
+    return;
+  }
   const firstRecovery = state.recoveryCards[0];
   const recoveryCard = state.gamesUnlocked && state.cardActivated && !state.hints.recoveryCard?.done &&
     firstRecovery && !firstRecovery.redeemed && !firstRecovery.found && !firstRecovery.pinSeen && firstRecovery;

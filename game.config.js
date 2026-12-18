@@ -1,11 +1,19 @@
 export const CONFIG = {
   // Версия формата прогресса и постоянный ключ настроек звука.
   storage: {
-    FORMAT_VERSION: 2,
-    STORAGE_KEY: "uslugi-net:v1",
+    FORMAT_VERSION: 3,
+    STORAGE_KEY: "podarka-net:levels",
+    SOUND_KEY: "uslugi-net:v1:sound",
   },
-  story: {
-    ARCHIVE_PASSWORD: "0315",
+  levels: [
+    { title: "Подарка.нет", version: 1, openingCoins: 0 },
+    { title: "Подарка.нет²", version: 2, openingCoins: 1000 },
+    { title: "Подарка.нет³", version: "mixed", openingCoins: 3000 }
+  ],
+  story: { FINAL_PASSWORD: "0315" },
+  archive: {
+    UNPACK_MS: 10000,
+    ZOOM_MS: 850,
   },
   // Заготовки, длина и сумма цифр.
   captcha: {
@@ -72,6 +80,9 @@ export const CONFIG = {
     HINT_SPINS: 30,
     MILESTONES: [15,30,50,100,200,300,500,750,900],
     SHAKE_MS: 240,
+    ARMORED_INTRO_MS: 3000,
+    ARMORED_NEAR_MISS_INTERVAL: [3, 5],
+    REWIND_MS: 550,
     SPIN_MS: 850,
     NEAR_MISS_MS: 1400,
     PREVIEW_MS: 650,
@@ -98,6 +109,13 @@ export const CONFIG = {
     SOUND_VOLUME: 0.32,
   },
   boxes: {
+    MULTI_FROM: 11,
+    SHOW_CONTENTS_MS: 1500,
+    SHUFFLE_MS: 2400,
+    FAST_SHUFFLE_MS: 600,
+    FAST_SHUFFLE_ATTEMPT: 15,
+    TIME_MACHINE_INTERVAL: 5,
+    REPEAT_JACKPOT_INTERVAL: 25,
     BOX_COST: 75,
     AFTER_HAMMER: [5,10],
     FALSE_BEFORE: [5,6],
@@ -106,6 +124,11 @@ export const CONFIG = {
   // Цена в монетах, вероятность и доля стирания от 0 до 1, длительности в мс.
   scratch: {
     SCRATCH_COST: 100,
+    LEVEL2_PRIZE_RANGE: [15, 20],
+    LEVEL2_RETRY_RANGE: [3, 5],
+    LEVEL2_REPEAT_CHANCE: 0.1,
+    COMPASS_FIRST: 15,
+    COMPASS_INTERVAL: 5,
     LICENSE_ATTEMPTS: [30, 40],
     CHECK_ATTEMPTS: [[5, 10], [15, 20], [25, 30]],
     EVENT_PRIORITY: ["jackpot", "check", "license"],
@@ -155,14 +178,15 @@ export const CONFIG = {
   },
   chat: {
     CHAT_TYPING_DELAY_MS: 2000,
+    SECOND_LEVEL_TYPING_DELAY_MS: 3000,
     NEXT_PHRASE_MS: 2000,
     CARD_HINT_ACTIVE_MS: 90000,
     SERIES_LINE_MS: 1300,
-    POST_STORY_HINT_MS: 45000,
+    POST_STORY_HINT_MS: 180000,
     ACTIVE_TICK_MS: 1000,
   },
   // Пороги достижений и время уведомления.
-  achievements: { SUPPORT_GRANTS: 6, GAME_ATTEMPTS: 100, TOAST_MS: 4000 },
+  achievements: { SUPPORT_GRANTS: 6, GAME_ATTEMPTS: 100, ARMORED_HITS: 100, BALANCE_TARGET: 10000, TOAST_MS: 4000 },
   // Громкость от 0 до 1. Длительность записи в секундах.
   audio: {
     SLOT_VOLUME: 0.6,
@@ -178,12 +202,14 @@ export const CONFIG = {
     WORKER_WAIT_MS: 2500,
     PREVIEW_MS: 10500,
     FIRST_VISIT_MS: 12000,
+    ARCHIVE_REVISIT_MS: 5000,
     SLOW_MS: 20000,
     PARALLEL_IMAGES: 6,
-    SEEN_KEY: "podarka-net:startup-seen",
+    SEEN_KEY: "podarka-net:levels:startup-seen",
   },
   // Музыка по зонам, коэффициенты выравнивают громкость треков.
   music: {
+    SECOND_LEVEL_RATE: 0.74,
     FADE_MS: 300,
     FADE_IN_MS: 1200,
     FADE_IN_START_FRACTION: 0.2,
@@ -220,6 +246,6 @@ export const CONFIG = {
   // Версия кеша изображений. Меняйте при замене под тем же именем.
   cache: {
     PREFIX: "podarka-net-images-",
-    VERSION: "v4",
+    VERSION: "v6",
   },
 };

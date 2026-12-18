@@ -1,4 +1,5 @@
 import { CONFIG } from "../game.config.js";
+import { isFreePlay, usesLevelTwo } from "./game-variants.js";
 
 function wheelOutcome(state, spinNumber, stakeId, random = Math.random) {
   if (isPrizeAttempt(state, "wheel", spinNumber)) return stakeId === "all" ? "jackpot" : "lose";
@@ -12,10 +13,16 @@ function wheelOutcome(state, spinNumber, stakeId, random = Math.random) {
 }
 
 function isPrizeAttempt(state, id, attempt) {
-  if (id === "slot") return !(id in state.digits) && attempt >= CONFIG.slot.PRIZE_SPINS;
-  return !(id in state.digits) && attempt >= (id === "boxes" ? state.boxes.digitAt ?? Infinity : state.prizeAttempts[id]);
+  const armored = isArmoredSlot(state);
+  if (id === "slot") return !armored && !(id in state.digits) && attempt >= CONFIG.slot.PRIZE_SPINS;
+  const target = id === "boxes" ? state.boxes.digitAt ?? (isFreePlay(state) ? state.prizeAttempts.boxes : Infinity)
+    : state.prizeAttempts[id];
+  return !(id in state.digits) && attempt >= target;
 }
 
+export function isArmoredSlot(state) {
+  return usesLevelTwo(state, "slot");
+}
 function postPrizeWin(random = Math.random) {
   return random() < CONFIG.progression.POST_PRIZE_WIN_CHANCE;
 }
@@ -34,7 +41,7 @@ function isVictoryActive(state, now = Date.now()) {
 
 function activeRoundGame(state) {
   if (state.pendingSpin) return "wheel";
-  if (state.slot.round?.endAt) return "slot";
+  if (state.slot.round?.endAt || state.slot.round?.rewind) return "slot";
   if (isVictoryActive(state)) return state.victory.game;
   if (state.scratch.round && !state.scratch.round.result) return "scratch";
   if (state.boxes.round?.choosing || state.boxes.round?.openingUntil > Date.now()) return "boxes";

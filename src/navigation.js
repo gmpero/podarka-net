@@ -1,23 +1,30 @@
+import { CONFIG } from './settings.js';
 import { renderChatBadge } from "./chat-events.js";
 import { renderAchievementUI } from "./achievements.js";
 import { renderAgreement } from "./agreement.js";
 import { NAVIGATION_TEXT, SLOT_TEXT } from "./content/games.js";
 import { CONTENT, GAME_NAMES, GAME_IDS } from "./content.js";
 import { $, button } from "./dom.js";
-import { state, save } from "./state.js";
+import { state, save, completeFreeCycle } from "./state.js";
 import { minimumCost } from "./economy.js";
 import { giftNumber } from "./progression.js";
 import { offerRecoveryCard, renderRecoveryCard } from "./cards.js";
 import { renderChat, closeChat, renderSupportShortcut } from "./chat.js";
-import { renderWheel } from "./games/wheel.js";
+import { renderWheel, setWheelPosition } from "./games/wheel.js";
 import { renderSlot, stopReelRendering, leaveSlot } from "./games/slot.js";
 import { renderBoxes } from "./games/boxes.js";
 import { renderScratch } from "./games/scratch.js";
 import { renderAttempts, renderRoundNavigation } from "./game-ui.js";
-import { activeRoundGame } from "./rules.js";
+import { activeRoundGame, isArmoredSlot } from "./rules.js";
 import { closeRobotCheck } from "./robot-check.js";
 import { canInstallAdblock, closeAdblockDialogs, showScratchLicense } from "./adblock.js";
 import { syncMusicZone } from "./audio.js";
+import { setLevelTheme } from "./level-theme.js";
+import { renderItemReward } from "./item-ui.js";
+import { LEVEL_BOXES } from "./content/level-boxes.js";
+import { LEVEL_SCRATCH } from "./content/level-scratch.js";
+import { leaveCompassWheel } from "./games/wheel-compass.js";
+import { isFreePlay, usesLevelTwo } from "./game-variants.js";
 
 const GAME_ART = {
   slot: "slot-cabinet.png",
@@ -29,8 +36,12 @@ const GAME_ART = {
 function showGameWelcome(tab) {
   const dialog = $("game-welcome");
   if (dialog.open && dialog.dataset.game !== tab) dialog.close();
-  const welcome = CONTENT.GAME_WELCOMES[tab];
-  if (!welcome || dialog.open || $("scratch-license").open || state.gameWelcomesShown[tab] || !$("startup-loader").hidden) return;
+  if (isFreePlay(state) || (tab === "slot" && isArmoredSlot(state))) return;
+  const welcome = tab === "boxes" && usesLevelTwo(state, "boxes")
+    ? [GAME_NAMES.boxes, LEVEL_BOXES.description, "К коробкам"]
+    : tab === "scratch" && usesLevelTwo(state, "scratch")
+      ? [GAME_NAMES.scratch, LEVEL_SCRATCH.description, "К скретч-картам"] : CONTENT.GAME_WELCOMES[tab];
+  if (!welcome || dialog.open || $("scratch-license").open || $("item-reward").open || state.gameWelcomesShown[tab] || !$("startup-loader").hidden) return;
   const [title, note, enter] = welcome;
   $("game-welcome-title").textContent = title;
   $("game-welcome-note").textContent = note;
@@ -44,6 +55,36 @@ function showGameWelcome(tab) {
 let displayedTab;
 
 function renderScreen() {
+  if (completeFreeCycle()) {
+    leaveSlot(true);
+    leaveCompassWheel();
+    setWheelPosition(state.position);
+  }
+  setLevelTheme(state.global.current);
+  const entry = state.currentScreen === "level-entry" && state.global.current > 1;
+  $("level-entry").hidden = !entry;
+  const title = CONFIG.levels[state.global.current - 1].title;
+  const previousLevel = CONFIG.levels[state.global.current - 2];
+  const levelTitle = $("level-title");
+  $("level-suffix").textContent = title.slice(CONFIG.levels[0].title.length);
+  const picker = $("level-picker");
+  picker.hidden = state.global.unlocked.length < 2;
+  levelTitle.disabled = picker.hidden;
+  levelTitle.title = previousLevel ? "Вернуться в " + previousLevel.title : picker.hidden ? "" : "Выбрать уровень";
+  levelTitle.setAttribute("aria-label", levelTitle.title ? title + ". " + levelTitle.title : title);
+  $("level-options").replaceChildren(...state.global.unlocked.map(id => {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.textContent = CONFIG.levels[id - 1].title;
+    option.dataset.level = id;
+    option.disabled = id === state.global.current;
+    if (option.disabled) option.setAttribute("aria-current", "true");
+    return option;
+  }));
+  if (picker.hidden) picker.open = false;
+  if (entry) {
+    $("level-name").textContent = title;
+  }
   const pastCaptcha = state.currentScreen === "cabinet";
   const cabinet = pastCaptcha && state.agreement.accepted;
   const lockedGame = cabinet && state.gamesUnlocked && activeRoundGame(state);
@@ -51,10 +92,11 @@ function renderScreen() {
     state.activeTab = state.support.game = lockedGame;
     save();
   }
-  $("captcha").hidden = pastCaptcha;
+  $("captcha").hidden = pastCaptcha || entry;
   $("agreement").hidden = !pastCaptcha || cabinet;
   const tab = cabinet && state.gamesUnlocked ? state.activeTab : "chat";
   if (displayedTab === "slot" && tab !== "slot") leaveSlot();
+  if (displayedTab === "wheel" && tab !== "wheel") leaveCompassWheel();
   if (displayedTab === "scratch" && tab !== "scratch") closeRobotCheck();
   if (displayedTab !== tab && (displayedTab === "scratch" || displayedTab === "games")) closeAdblockDialogs();
   displayedTab = tab;
@@ -73,6 +115,7 @@ function renderScreen() {
     if (tab.dataset.tab === state.activeTab || (tab.dataset.tab === "games" && state.activeTab !== "chat")) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
   }
+  if (entry) return;
   if (!cabinet) {
     if (pastCaptcha) renderAgreement();
     else showGameWelcome("captcha");
@@ -82,12 +125,13 @@ function renderScreen() {
   else if (tab === "games") renderGames();
   else if (tab === "wheel") renderWheel();
   else renderChallenge(tab);
+  renderItemReward();
   showGameWelcome(tab);
 }
 
 function selectTab(tab) {
   if (!state.captchaDone || !state.agreement.accepted || (tab !== "chat" && !state.gamesUnlocked)) return;
-  if (activeRoundGame(state)) return;
+  if (activeRoundGame(state) || state.items.pending) return;
   if (GAME_IDS.includes(tab)) state.support.game = tab;
   state.activeTab = tab;
   if (GAME_IDS.includes(tab) || tab === "chat") offerRecoveryCard(state.support.game);
@@ -123,9 +167,9 @@ function renderGames() {
     return tile;
   }));
   $("lost-card").hidden = state.cardActivated;
-  $("open-topup").hidden = state.cardActivated && !state.recoveryCards.some(card => !card.redeemed);
+  $("open-topup").hidden = state.global.current > 1 || (state.cardActivated && !state.recoveryCards.some(card => !card.redeemed));
   $("open-adblock").hidden = !canInstallAdblock();
-  $("return-with-number").hidden = !giftNumber() || state.numberSent;
+  $("return-with-number").hidden = isFreePlay(state) || !giftNumber() || state.numberSent;
 }
 
 function renderChallenge(id) {
@@ -144,7 +188,8 @@ function renderChallenge(id) {
   const play = $("challenge-play");
   const result = $("challenge-result");
   const round = state[id].round;
-  result.dataset.outcome = round?.endAt ? "" : round?.outcome ?? "";
+  result.dataset.outcome = round?.mode === "level2" && id === "scratch" ? round.settledOutcome ?? "" :
+    round?.endAt ? "" : round?.outcome ?? "";
   let previousResult = round?.result ?? "";
   if (id === "slot") {
     if (round?.endAt) previousResult = SLOT_TEXT.SPINNING_LINE;
@@ -173,7 +218,7 @@ function renderChallenge(id) {
   if (id === "boxes") renderBoxes(play, round);
   if (id === "scratch") {
     renderScratch(play, round);
-    showScratchLicense();
+    if (state.global.current === 1) showScratchLicense();
   }
 }
 

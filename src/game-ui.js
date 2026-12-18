@@ -1,8 +1,9 @@
-import { GAME_UI_TEXT, HAMMER_TEXT } from "./content/games.js";
+import { GAME_UI_TEXT } from "./content/games.js";
 import { SYMBOL_NAMES, SLOT_SYMBOLS, SCRATCH_ART_NAMES, BOX_LOSS_ITEMS } from "./content.js";
 import { state } from "./state.js";
 import { $ } from "./dom.js";
 import { activeRoundGame } from "./rules.js";
+import { ITEMS } from "./content/items.js";
 
 function renderRoundNavigation() {
   const disabled = String(Boolean(activeRoundGame(state)));
@@ -14,13 +15,13 @@ function renderRoundNavigation() {
 function symbolIcon(symbol) {
   const img = new Image();
   const prefix = BOX_LOSS_ITEMS[symbol] ? "box" : SCRATCH_ART_NAMES[symbol] ? "scratch" : SLOT_SYMBOLS[symbol] ? "slot" : "icon";
-  img.src = symbol === "hammer" ? "assets/images/games/item-hammer.png" : symbol === "real" ? "assets/images/games/icon-jackpot.png" : "assets/images/games/" + prefix + "-" + symbol + ".png";
+  img.src = ITEMS[symbol]?.image ?? (symbol === "real" ? "assets/images/games/icon-jackpot.png" : "assets/images/games/" + prefix + "-" + symbol + ".png");
   img.alt = symbolName(symbol);
   return img;
 }
 
 function symbolName(symbol) {
-  if (symbol === "hammer") return HAMMER_TEXT.NAME;
+  if (ITEMS[symbol]) return ITEMS[symbol].name;
   if (symbol === "real") return "Настоящий джекпот";
   return BOX_LOSS_ITEMS[symbol]?.name ?? SCRATCH_ART_NAMES[symbol] ?? SLOT_SYMBOLS[symbol] ?? SYMBOL_NAMES[symbol];
 }

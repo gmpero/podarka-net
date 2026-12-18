@@ -4,7 +4,7 @@ import { state } from "./state.js";
 import { prepareGameSound, unlockGameSounds, gameSoundPlaying, playBufferedGameSound, stopGameSound, connectMusicGain } from "./game-sounds.js";
 import { createMusicPlayer } from "./music.js";
 
-const soundStorageKey = `${CONFIG.storage.STORAGE_KEY}:sound`;
+const soundStorageKey = CONFIG.storage.SOUND_KEY;
 let musicEnabled = true;
 let effectsEnabled = true;
 try {
@@ -34,7 +34,7 @@ const scratchSound = new Audio("assets/audio/effects/scratch-foil.wav");
 scratchSound.volume = CONFIG.audio.SCRATCH_VOLUME;
 const giftSound = new Audio("assets/audio/effects/gift-open.wav");
 giftSound.volume = CONFIG.audio.GIFT_VOLUME;
-const extraEffects = Object.fromEntries(["jackpot", "coin", "hit", "valera-break", "achievement", "message", "valera-ad", "robot-bomb"].map(name => {
+const extraEffects = Object.fromEntries(["jackpot", "coin", "hit", "armored-hit", "valera-break", "achievement", "message", "valera-ad", "robot-bomb"].map(name => {
   const track = new Audio("assets/audio/effects/effect-" + name + ".wav");
   track.preload = "auto";
   track.volume = name === "valera-ad" ? CONFIG.valeraAds.SOUND_VOLUME : CONFIG.audio.VICTORY_VOLUME;
@@ -49,6 +49,7 @@ prepareGameSound(giftSound);
 prepareGameSound(extraEffects.coin);
 prepareGameSound(extraEffects.jackpot);
 prepareGameSound(extraEffects["valera-break"]);
+prepareGameSound(extraEffects["armored-hit"]);
 prepareGameSound(extraEffects["valera-ad"]);
 prepareGameSound(extraEffects["robot-bomb"]);
 
@@ -64,6 +65,10 @@ export function stopEffect(name) {
 export function playScratchSound() {
   if (!effectsEnabled || gameSoundPlaying(scratchSound)) return;
   playGameTrack(scratchSound);
+}
+
+export function stopScratchSound() {
+  stopGameSound(scratchSound);
 }
 
 export function playGiftSound() {
@@ -106,8 +111,8 @@ function playSlotSound() {
   playGameTrack(slotSound, Math.max(0, duration - remaining) * rate / 1000, rate);
 }
 
-export function syncMusicZone(zone) {
-  music.select(zone);
+export function syncMusicZone(zone, level = state.global.current) {
+  music.select(zone, level === 2 ? CONFIG.music.SECOND_LEVEL_RATE : 1);
 }
 
 function startAudio() {

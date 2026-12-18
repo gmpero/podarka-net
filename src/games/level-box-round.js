@@ -1,0 +1,51 @@
+import { CONFIG } from "../settings.js";
+import { BOX_LOSS_ITEMS } from "../content.js";
+import { pick, randomInt } from "../random.js";
+
+const lossSymbols = Object.keys(BOX_LOSS_ITEMS);
+const pairs = [[0, 1], [1, 2], [0, 2]];
+
+function shuffleDuration(attempt) {
+  const { SHUFFLE_MS, FAST_SHUFFLE_MS, FAST_SHUFFLE_ATTEMPT } = CONFIG.boxes;
+  const progress = Math.min(1, (attempt - 1) / (FAST_SHUFFLE_ATTEMPT - 1));
+  return Math.round(SHUFFLE_MS - (SHUFFLE_MS - FAST_SHUFFLE_MS) * progress ** 2);
+}
+
+export function newLevelBoxRound(progress, amount, now, reducedMotion) {
+  const attempt = progress.boxes.attempts + 1;
+  const multiple = attempt >= CONFIG.boxes.MULTI_FROM;
+  const hasDigit = "boxes" in progress.digits;
+  const sinceJackpot = attempt - (progress.boxes.jackpotAt ?? progress.boxes.attempts);
+  const repeatInterval = CONFIG.boxes.REPEAT_JACKPOT_INTERVAL;
+  const repeat = hasDigit && sinceJackpot >= repeatInterval && sinceJackpot % repeatInterval === 0;
+  const previews = Array.from({ length: 3 }, () => pick(lossSymbols));
+  if (!multiple) previews[1] = "win";
+  else if (!hasDigit || repeat) previews[1] = hasDigit ? "real" : "jackpot";
+  else if (progress.items.owned.timeMachine) previews[randomInt([0, previews.length - 1])] = "win";
+  if (multiple && progress.items.unlocked.timeMachine && !progress.items.owned.timeMachine &&
+      (attempt - CONFIG.boxes.MULTI_FROM) % CONFIG.boxes.TIME_MACHINE_INTERVAL === 0) previews[0] = "timeMachine";
+  const orders = [[0, 1, 2]];
+  const swaps = randomInt([2, 3]);
+  for (let i = 0; i < swaps; i++) {
+    const [left, right] = pick(pairs);
+    const order = [...orders.at(-1)];
+    [order[left], order[right]] = [order[right], order[left]];
+    orders.push(order);
+  }
+  const previewUntil = now + CONFIG.boxes.SHOW_CONTENTS_MS;
+  return {
+    mode: "level2", attempt, amount, multiple, choosing: true,
+    previews, orders, opened: {},
+    previewUntil, shuffleUntil: previewUntil + (reducedMotion ? 0 : shuffleDuration(attempt)),
+  };
+}
+
+export function levelBoxPhase(round, now = Date.now()) {
+  if (now < round.previewUntil) return "preview";
+  if (now < round.shuffleUntil) return "shuffle";
+  return "ready";
+}
+
+export function levelBoxPrize(round, index) {
+  return round.previews[round.orders.at(-1)[index]];
+}

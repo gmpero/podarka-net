@@ -6,6 +6,7 @@ export function createMusicPlayer(track, transition) {
   // HTMLMediaElement limits volume to 1. Preserve the track balance without Web Audio.
   const fallbackHeadroom = Math.max(1, ...Object.values(CONFIG.music.TRACKS).map(track => track.volume));
   let zone = "intro";
+  let tempo = 1;
   let current;
   let running = false;
   let gain;
@@ -18,6 +19,12 @@ export function createMusicPlayer(track, transition) {
 
   track.loop = true;
   track.preload = "none";
+  track.preservesPitch = true;
+
+  function applyTempo() {
+    track.defaultPlaybackRate = tempo;
+    track.playbackRate = tempo;
+  }
 
   function theme() {
     const { ZONES, TRACKS } = CONFIG.music;
@@ -90,6 +97,7 @@ export function createMusicPlayer(track, transition) {
     setVolume(0);
     if (!next) return;
     track.src = current;
+    applyTempo();
     track.preload = "auto";
     startPlayback();
   }
@@ -138,11 +146,13 @@ export function createMusicPlayer(track, transition) {
   };
 
   return {
-    select(nextZone) {
-      if (zone === nextZone) return;
+    select(nextZone, nextTempo = 1) {
+      if (zone === nextZone && tempo === nextTempo) return;
       const previous = theme();
       zone = nextZone;
+      tempo = nextTempo;
       if (running && previous?.file !== theme()?.file) switchTheme();
+      else if (current && theme()?.file === current) applyTempo();
     },
     resume(volumeGain) {
       if (volumeGain && gain !== volumeGain) {

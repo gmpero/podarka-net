@@ -1,7 +1,9 @@
+
 import { recordEvent } from "./achievements.js";
-import { initChatEvents, markChatRead } from "./chat-events.js";
+import { chooseStoryReply, initChatEvents, markChatRead, storyChoices, storyInProgress, storySupportIsTyping, supportReplyDelay } from "./chat-events.js";
 import { CHAT_TEXT, SUPPORT_STAFF, SUPPORT_GRANTS } from "./content/chat.js";
 import { SCRITCHY_AD } from "./content/valera-ads.js";
+import { MATH_AD } from "./content/level-wheel.js";
 import { CONFIG } from "../game.config.js";
 import { CONTENT, WELCOME_HINT, RECOVERY_HINT } from "./content.js";
 import { $, button } from "./dom.js";
@@ -10,6 +12,8 @@ import { state, save } from "./state.js";
 import { minimumCost, credit } from "./economy.js";
 import { chatScript, advanceStory } from "./story.js";
 import { activeRoundGame } from "./rules.js";
+import { FIRST_RETURNING_PLAYER_GRANT, LEVEL_GRANTS } from "./content/level-story.js";
+import { pick } from "./random.js";
 
 let replyTimeout;
 let composerRevision = 0;
@@ -21,9 +25,9 @@ function closeChat() {
 
 function chatComposer(script) {
   const storyOrPending = state.support.pending ?? script[state.chatStep];
-  const request = storyOrPending ? null : supportRequest();
+  const request = storyOrPending || storyInProgress() ? null : supportRequest();
   const current = storyOrPending ?? request;
-  const waiting = state.replyAt !== null || state.nextPhraseAt !== null;
+  const waiting = state.replyAt !== null || state.nextPhraseAt !== null || storySupportIsTyping();
   return { current, waiting, canSend: Boolean(current) && !waiting, request };
 }
 
@@ -34,17 +38,17 @@ function renderSupportShortcut() {
   $("challenge-help").hidden = hidden;
 }
 
-function scritchyAd() {
+function scratchAd(ad) {
   const row = document.createElement("article");
   row.className = "message scritchy-ad";
   const banner = document.createElement("div");
   banner.className = "scritchy-ad-banner";
   const headline = document.createElement("strong");
-  headline.textContent = SCRITCHY_AD.banner;
+  headline.textContent = ad.banner;
   const ticket = document.createElement("span");
   ticket.className = "scritchy-ad-ticket";
   ticket.setAttribute("aria-hidden", "true");
-  for (const asset of ["scratch-bell.png", "scratch-candy.png", "scratch-bell.png"]) {
+  for (const asset of ad.art ?? ["scratch-bell.png", "scratch-candy.png", "scratch-bell.png"]) {
     const icon = new Image();
     icon.src = "assets/images/games/" + asset;
     icon.alt = "";
@@ -53,18 +57,22 @@ function scritchyAd() {
   banner.append(headline, ticket);
   const label = document.createElement("span");
   label.className = "scritchy-ad-label";
-  label.textContent = SCRITCHY_AD.label;
+  label.textContent = ad.label;
   const heading = document.createElement("strong");
-  heading.textContent = SCRITCHY_AD.title;
-  const body = document.createElement("p");
-  body.textContent = SCRITCHY_AD.text;
-  const action = button(SCRITCHY_AD.action, "scritchy-ad-action", () => selectTab("scratch"));
-  row.append(banner, label, heading, body, action);
+  heading.textContent = ad.title;
+  const body = (ad.paragraphs ?? [ad.text]).map(text => {
+    const paragraph = document.createElement("p");
+    paragraph.textContent = text;
+    return paragraph;
+  });
+  const action = button(ad.action, "scritchy-ad-action", () => selectTab("scratch"));
+  row.append(banner, label, heading, ...body, action);
   return row;
 }
 
 function message(type, text, typing = false, speaker) {
-  if (type === SCRITCHY_AD.type) return scritchyAd();
+  if (type === SCRITCHY_AD.type) return scratchAd(SCRITCHY_AD);
+  if (type === MATH_AD.type) return scratchAd(MATH_AD);
   const row = document.createElement("div");
   const [name, asset] = type === "bot" ? SUPPORT_STAFF[speaker ?? "desk"] : type === "guest" ? [speaker, "avatar-guest.png"] : [type === "system" ? "Система" : CHAT_TEXT.SPEAKER_USER];
   row.className = `message ${type}${typing ? " typing" : ""}`;
@@ -92,13 +100,13 @@ function renderChat() {
   const revision = ++composerRevision;
   const openingUnread = state.unread > 0;
   if (openingUnread) {
-    firstUnread = state.incoming.filter(entry => entry.type !== "system").at(-state.unread);
+    firstUnread = state.incoming.filter(entry => !["system", "user"].includes(entry.type)).at(-state.unread);
   }
   markChatRead();
   const script = chatScript();
   const log = $("chat-log");
   const composer = $("composer");
-  const rows = [message("bot", CONTENT.TEXTS.CHAT_GREETING)];
+  const rows = state.global.current === 1 ? [message("bot", CONTENT.TEXTS.CHAT_GREETING)] : [];
   const previousScroll = log.scrollTop;
   let divider;
   function appendIncoming(entry) {
@@ -116,27 +124,35 @@ function renderChat() {
     const incoming = state.incoming.filter(entry => entry.chatStep === index);
     for (const { request, order } of requests) {
       for (const entry of incoming.filter(item => item.order === order)) appendIncoming(entry);
-      rows.push(message("user", request.userText), message("bot", request.botReply));
+      rows.push(message("user", request.userText), ...(request.botReplies ?? [request.botReply]).map(text => message("bot", text)));
     }
     for (const entry of incoming.filter(item => !requests.some(request => request.order === item.order))) appendIncoming(entry);
     if (index === state.chatStep) break;
     const entry = script[index];
     if (!entry) continue;
     rows.push(message("user", entry.userText), message("bot", entry.botReply, false, entry.speaker));
-    if (entry.action === "givePassword" && showPassword) rows.push(message("bot", CONTENT.TEXTS.FINAL.replace("[PASSWORD]", () => state.password), false, "archive"));
+    if (entry.action === "givePassword" && showPassword) rows.push(message("bot", CONTENT.TEXTS.FINAL.replace("[PASSWORD]", () => state.password ?? ""), false, "archive"));
   }
   const { current, waiting, canSend } = chatComposer(script);
   if (current && state.replyAt !== null) rows.push(message("user", current.userText), message("bot", CHAT_TEXT.TYPING, true, current.speaker));
+  else if (storySupportIsTyping()) rows.push(message("bot", CHAT_TEXT.TYPING, true));
   log.replaceChildren(...rows);
   const submit = () => {
     if (canSend && revision === composerRevision) sendMessage();
   };
   const phrase = button(canSend ? current.userText : "", "phrase", submit);
   if (!canSend) phrase.setAttribute("aria-label", waiting ? CHAT_TEXT.WAIT : CHAT_TEXT.NO_PHRASE);
-  const send = button("➤", "button green send", submit);
+  const choices = storyChoices();
+  const replyToStory = index => {
+    if (revision === composerRevision && chooseStoryReply(index) && state.activeTab === "chat") renderChat();
+  };
+  const send = button("➤", "button green send", choices.length === 1 ? () => replyToStory(0) : submit);
   send.setAttribute("aria-label", CHAT_TEXT.SEND);
-  phrase.disabled = send.disabled = !canSend;
-  composer.replaceChildren(phrase, send);
+  phrase.disabled = !canSend;
+  send.disabled = !canSend && choices.length !== 1;
+  const replies = choices.length ? choices.map((text, index) => button(text, "phrase", () => replyToStory(index))) : [phrase];
+  if (choices.length < 2) replies.push(send);
+  composer.replaceChildren(...replies);
   const completed = $("chat-completed");
   completed.textContent = CHAT_TEXT.COMPLETE;
   completed.hidden = !state.storyComplete;
@@ -160,13 +176,13 @@ function sendSupportRequest() {
   if (!request) return;
   if (request.recoveryHint) state.recoveryHintUsed = true;
   if (request.welcomeHint) state.welcomeHintUsed = true;
-  if (request.coins > 0) state.support.requestedAtZero = true;
+  if (request.coins > 0 && state.global.current === 1) state.support.requestedAtZero = true;
   state.support.pending = { ...request, chatStep: state.chatStep };
   startReply();
 }
 
 function startReply() {
-  state.replyAt = Date.now() + CONFIG.chat.CHAT_TYPING_DELAY_MS;
+  state.replyAt = Date.now() + supportReplyDelay();
   save();
   renderChat();
   scheduleReply();
@@ -216,6 +232,13 @@ function scheduleReply() {
 
 function supportRequest() {
   if (!state.gamesUnlocked) return null;
+  if (state.global.current > 1) {
+    if (state.balance >= minimumCost(state.support.game) || activeRoundGame(state)) return null;
+    const coins = 3000;
+    const botReplies = state.global.current === 2 && state.recoveryReplies === 0
+      ? FIRST_RETURNING_PLAYER_GRANT : [pick(LEVEL_GRANTS)];
+    return { coins, userText: "У меня закончились монеты.", botReplies };
+  }
   if (!state.cardActivated) {
     if (state.welcomeHintUsed) return null;
     return {

@@ -22,7 +22,7 @@ function relocateSlotRecoveryCards() {
 }
 
 function offerRecoveryCard(game) {
-  if (!CONFIG.cards.SPAWN_ON_LOW_BALANCE || !state.gamesUnlocked || !state.cardActivated ||
+  if (state.global.current > 1 || !CONFIG.cards.SPAWN_ON_LOW_BALANCE || !state.gamesUnlocked || !state.cardActivated ||
       state.balance >= minimumCost(game) || state.pendingSpin || state.slot.round?.endAt ||
       (game === "scratch" && state.scratch.round && !state.scratch.round.result) ||
       state.recoveryCards.some(card => !card.redeemed)) return;
@@ -149,6 +149,7 @@ function initCards() {
 }
 
 function redeemCard(pin) {
+  if (state.global.current > 1) return false;
   const card = state.recoveryCards.find(item => item.pin === pin && item.pinSeen && !item.redeemed);
   if (card) {
     card.redeemed = true;
