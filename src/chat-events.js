@@ -222,7 +222,7 @@ export function recordValeraAdClose() {
 }
 
 export function announceWheelMathAd() {
-  if (state.global.current !== 2 || state.spinCount < 10 || state.items.owned.compass || state.events.wheelMathAd) return;
+  if (state.global.current !== 2 || state.spinCount < CONFIG.wheel.MATH_AD_SPINS || state.items.owned.compass || state.events.wheelMathAd) return;
   syncNotificationState();
   state.events.wheelMathAd = true;
   addIncoming(MATH_AD.type, MATH_AD.type, MATH_AD.text);

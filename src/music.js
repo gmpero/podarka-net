@@ -1,10 +1,12 @@
 import { CONFIG } from "../game.config.js";
 
+export function fallbackHeadroom() {
+  return Math.max(1, ...Object.values(CONFIG.music.TRACKS).map(track => track.volume));
+}
+
 export function createMusicPlayer(track, transition) {
   const positions = new Map();
   const unavailable = new Set();
-  // HTMLMediaElement limits volume to 1. Preserve the track balance without Web Audio.
-  const fallbackHeadroom = Math.max(1, ...Object.values(CONFIG.music.TRACKS).map(track => track.volume));
   let zone = "intro";
   let level = 1;
   let current;
@@ -21,7 +23,8 @@ export function createMusicPlayer(track, transition) {
   track.preload = "none";
   function theme() {
     const { ZONES, TRACKS } = CONFIG.music;
-    const next = TRACKS[ZONES[zone]];
+    const original = TRACKS[ZONES[zone]];
+    const next = original && { ...original, volume: original.volume * CONFIG.music.MASTER_VOLUME };
     if (level === 2 && next?.level2File && !unavailable.has(next.level2File)) {
       return { file: next.level2File, volume: next.volume };
     }
@@ -39,7 +42,7 @@ export function createMusicPlayer(track, transition) {
   function setVolume(value) {
     volume = value;
     if (gain) gain.value = value;
-    else track.volume = value / fallbackHeadroom;
+    else track.volume = value / fallbackHeadroom();
   }
 
   function stopFade() {
@@ -152,6 +155,11 @@ export function createMusicPlayer(track, transition) {
     resume(volumeGain) {
       if (volumeGain && gain !== volumeGain) {
         gain = volumeGain;
+        const wasPlaying = !track.paused && !fade?.done;
+        if (wasPlaying) {
+          stopFade();
+          volume /= fallbackHeadroom();
+        }
         gain.value = volume;
         track.volume = 1;
       }

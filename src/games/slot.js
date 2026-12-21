@@ -144,6 +144,7 @@ function renderSlot(play, round) {
     let phase = "";
     const animateNearMiss = round.nearMiss && !matchMedia("(prefers-reduced-motion: reduce)").matches;
     const updateReels = () => {
+      if (document.hidden) return;
       const remaining = round.endAt - Date.now();
       const nextPhase = !animateNearMiss || remaining > CONFIG.slot.PREVIEW_MS ? "spin" : remaining > CONFIG.slot.REVEAL_MS ? "almost" : "result";
       if (nextPhase !== "spin" && phase === nextPhase) return;

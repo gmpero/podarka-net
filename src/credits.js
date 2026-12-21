@@ -1,3 +1,4 @@
+import { createTimeline, playbackTime } from "./credits-motion.js";
 import { CONFIG } from "./settings.js";
 import { $ } from "./dom.js";
 import { state, save } from "./state.js";
@@ -5,10 +6,10 @@ import { personalization } from "./personalization.js";
 import { creditsTrack, playCreditsAudio, prepareCreditsAudio, restoreCreditsAudio, syncMusicZone } from "./audio.js";
 import { renderScreen } from "./navigation-hooks.js";
 
-const referenceDuration = 104.045714;
-const cueTimes = [0, 7.8, 15.5, 23, 31, 35, 50, 65, 82];
+const { REFERENCE_SECONDS: referenceDuration, CUES: cueTimes, PORTAL_END_SECONDS, OUTRO_SECONDS } = CONFIG.credits;
 let panel, scroll, previousFocus, frame, lastFrame, lastSaved, expectedScroll;
-let anchors, captions, portalCredit;
+let film, anchors, timeline, portalCredit, viewportHeight, visibleTop;
+let captions = [];
 let running = false;
 let silent = false;
 let autoplayBlocked = false;
@@ -67,42 +68,46 @@ function duration() {
 function rebuildTimeline() {
   const scale = duration() / referenceDuration;
   const results = $("credits-results").offsetTop;
-  const panels = [...scroll.children].slice(0, -1);
+  const panels = [...film.children].slice(0, -1);
   anchors = panels.map((section, index) => [cueTimes[index] * scale, section.offsetTop]);
   const portal = anchors[5];
-  anchors.splice(6, 0, [43 * scale, portal[1]]);
+  anchors.splice(6, 0, [PORTAL_END_SECONDS * scale, portal[1]]);
   const last = anchors.at(-1)[1];
-  anchors.push([96 * scale, last + (results - last) * .75], [duration(), results]);
+  anchors.push([OUTRO_SECONDS * scale, last + (results - last) * .75], [duration(), results]);
+  timeline = createTimeline(anchors);
+  const origin = film.getBoundingClientRect().top;
+  viewportHeight = scroll.clientHeight;
+  captions = Array.from(film.querySelectorAll(".credit"), element => {
+    const rect = element.getBoundingClientRect();
+    return { element, centerY: rect.top + rect.height / 2 - origin };
+  });
 }
 
-function interpolate(value, from, to) {
-  if (value <= anchors[0][from]) return anchors[0][to];
-  for (let i = 1; i < anchors.length; i++) {
-    const a = anchors[i - 1], b = anchors[i];
-    if (value <= b[from]) {
-      const fraction = (value - a[from]) / Math.max(.00001, b[from] - a[from]);
-      return a[to] + (b[to] - a[to]) * fraction;
-    }
-  }
-  return anchors.at(-1)[to];
-}
-
+// В движении меняется только смещение ленты. На паузе возвращаем
+// нативную прокрутку для жестов, клавиатуры и просмотра статистики.
 function move(top) {
-  scroll.scrollTop = top;
-  expectedScroll = scroll.scrollTop;
   manuallyScrolled = false;
+  if (running) {
+    if (top !== visibleTop) film.style.transform = "translate3d(0," + (expectedScroll - top) + "px,0)";
+    visibleTop = top;
+  } else {
+    film.style.transform = "";
+    scroll.scrollTop = top;
+    visibleTop = expectedScroll = scroll.scrollTop;
+  }
 }
 
 function readManualPosition() {
-  if (scroll.scrollTop === expectedScroll) return false;
-  expectedScroll = scroll.scrollTop;
-  time = interpolate(expectedScroll, 1, 0);
+  const top = scroll.scrollTop;
+  if (top === expectedScroll) return false;
+  visibleTop = expectedScroll = top;
+  time = timeline.timeAt(top);
   manuallyScrolled = true;
   return true;
 }
 
 function atResults() {
-  return scroll.scrollTop >= anchors.at(-1)[1] - 2;
+  return visibleTop >= anchors.at(-1)[1] - 2;
 }
 
 function formatClock(value) {
@@ -110,47 +115,61 @@ function formatClock(value) {
   return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
 }
 
+function setLabel(id, text) {
+  const element = $(id);
+  if (element.textContent !== text) element.textContent = text;
+}
+
 function update() {
   const session = state.global.credits;
   const position = atResults() ? duration() : time;
-  $("credits-time").textContent = formatClock(position);
-  $("credits-total").textContent = formatClock(Math.round(duration()));
+  setLabel("credits-time", formatClock(position));
+  setLabel("credits-total", formatClock(Math.round(duration())));
   const progress = $("credits-progress");
-  progress.max = duration();
+  if (progress.max !== duration()) progress.max = duration();
   progress.value = position;
   progress.style.setProperty("--credits-progress", `${100 * position / duration()}%`);
-  $("credits-pause").textContent = running ? "Пауза" : atResults() ? "Сначала" : time > 0 ? "Продолжить" : "Начать";
-  $("credits-exit").hidden = session.mode === "first" && !atResults() && time * 1000 < CONFIG.credits.EXIT_AFTER_MS && !session.canExit;
-  if (!$("credits-exit").hidden) session.canExit = true;
-  const viewport = scroll.getBoundingClientRect?.();
-  if (!viewport) return;
-  for (const credit of captions) {
-    const bounds = credit.getBoundingClientRect();
-    const center = bounds.top + bounds.height / 2 - viewport.top;
-    const opacity = Math.max(0, Math.min(1, (center - 20) / 65, (viewport.height - 80 - center) / 90));
-    const gate = credit === portalCredit && !manuallyScrolled
-      ? Math.max(0, Math.min(1, (time * referenceDuration / duration() - 43) / .8)) : 1;
-    credit.style.opacity = opacity * gate;
+  setLabel("credits-pause", running ? "Пауза" : atResults() ? "Сначала" : time > 0 ? "Продолжить" : "Начать");
+  const exit = $("credits-exit");
+  const hidden = session.mode === "first" && !atResults() && time * 1000 < CONFIG.credits.EXIT_AFTER_MS && !session.canExit;
+  if (exit.hidden !== hidden) exit.hidden = hidden;
+  if (!hidden) session.canExit = true;
+  for (const caption of captions) {
+    const center = caption.centerY - visibleTop;
+    const opacity = Math.max(0, Math.min(1, (center - 20) / 65, (viewportHeight - 80 - center) / 90));
+    const gate = caption.element === portalCredit && !manuallyScrolled
+      ? Math.max(0, Math.min(1, (time * referenceDuration / duration() - PORTAL_END_SECONDS) / .8)) : 1;
+    const value = opacity * gate;
+    if (caption.opacity !== value) {
+      caption.element.style.opacity = value;
+      caption.opacity = value;
+    }
   }
 }
 
 function remember() {
   if (panel.hidden || !state.global.credits?.mode) return;
-  const results = $("credits-results").offsetTop;
+  const results = anchors.at(-1)[1];
   Object.assign(state.global.credits, {
     layout: 3, time,
-    resultsOffset: atResults() ? Math.max(0, scroll.scrollTop - results) : null,
+    resultsOffset: atResults() ? Math.max(0, visibleTop - results) : null,
   });
   save();
 }
 
 function pause(keepScrollPosition = false) {
   generation++;
+  if (!running) {
+    readManualPosition();
+    keepScrollPosition = true;
+  }
   if (running && !silent && !keepScrollPosition && !creditsTrack.seeking) {
     time = creditsTrack.currentTime;
-    move(interpolate(time, 0, 1));
   }
   running = false;
+  film.style.willChange = "";
+  if (keepScrollPosition) film.style.transform = "";
+  else move(timeline.position(time));
   cancelAnimationFrame(frame);
   creditsTrack.pause();
   update();
@@ -159,20 +178,25 @@ function pause(keepScrollPosition = false) {
 
 function showResults() {
   time = duration();
+  running = false;
   move(anchors.at(-1)[1]);
   pause(true);
 }
 
 function animate(now) {
   if (!running) return;
-  if (silent && lastFrame !== undefined) time += (now - lastFrame) / 1000;
-  if (!silent && !creditsTrack.seeking) time = creditsTrack.currentTime;
+  const elapsed = lastFrame === undefined ? 0 : Math.max(0, (now - lastFrame) / 1000);
   lastFrame = now;
+  if (silent || !creditsTrack.seeking) {
+    const audioTime = silent ? null : creditsTrack.currentTime;
+    time = playbackTime(time, elapsed, audioTime);
+    if (!silent && audioTime >= anchors[5][0] && audioTime <= anchors[6][0]) time = audioTime;
+  }
   if (time >= duration() || (!silent && creditsTrack.ended)) {
     showResults();
     return;
   }
-  move(interpolate(time, 0, 1));
+  move(timeline.position(time));
   update();
   if (now - lastSaved >= CONFIG.credits.SAVE_INTERVAL_MS) {
     remember();
@@ -205,7 +229,7 @@ function start({ restart = false, autoplay = false } = {}) {
   readManualPosition();
   const token = ++generation;
   if (restart || atResults()) time = 0;
-  move(interpolate(time, 0, 1));
+  move(timeline.position(time));
   $("credits-audio-status").hidden = true;
   $("credits-audio-fallback").hidden = true;
   lastFrame = undefined;
@@ -213,6 +237,7 @@ function start({ restart = false, autoplay = false } = {}) {
   function begin() {
     if (token !== generation) return;
     running = true;
+    film.style.willChange = "transform";
     update();
     frame = requestAnimationFrame(animate);
   }
@@ -267,11 +292,11 @@ function display() {
   const results = anchors.at(-1)[1];
   if (session.layout === 3 && Number.isFinite(session.time)) {
     time = session.resultsOffset != null ? duration() : Math.max(0, Math.min(duration(), session.time));
-    move(session.resultsOffset != null ? results + session.resultsOffset : interpolate(time, 0, 1));
+    move(session.resultsOffset != null ? results + session.resultsOffset : timeline.position(time));
   } else {
-    const section = scroll.children[session.block] ?? scroll.children[0];
+    const section = film.children[session.block] ?? film.children[0];
     move(session.mode === "replay" || session.reachedEnd ? results : section.offsetTop + section.offsetHeight * (session.fraction ?? 0));
-    time = interpolate(scroll.scrollTop, 1, 0);
+    time = timeline.timeAt(visibleTop);
   }
   update();
   scroll.focus({ preventScroll: true });
@@ -299,22 +324,23 @@ export function resumeCredits() {
 export function initCredits() {
   panel = $("credits");
   scroll = $("credits-scroll");
-  captions = scroll.querySelectorAll(".credit");
+  film = $("credits-film");
   portalCredit = scroll.querySelector(".credit.portal");
   function resize() {
     if (panel.hidden) return;
-    readManualPosition();
+    if (!running) readManualPosition();
+    else expectedScroll = scroll.scrollTop;
     const previousDuration = anchors.at(-1)[0];
     const previousEnd = anchors.at(-1)[1];
     const resultsOffset = time >= previousDuration ? Math.max(0, scroll.scrollTop - previousEnd) : null;
     rebuildTimeline();
     if (!running) time *= duration() / previousDuration;
-    move(resultsOffset === null ? interpolate(time, 0, 1) : anchors.at(-1)[1] + resultsOffset);
+    move(resultsOffset === null ? timeline.position(time) : anchors.at(-1)[1] + resultsOffset);
     update();
   }
   const manual = () => { if (running) pause(); };
   scroll.addEventListener("scroll", () => {
-    if (readManualPosition()) pause(true);
+    if (!panel.hidden && readManualPosition()) pause(true);
   }, { passive: true });
   for (const event of ["pointerdown", "wheel", "touchstart"]) scroll.addEventListener(event, manual, { passive: true });
   scroll.addEventListener("keydown", event => {
@@ -355,7 +381,7 @@ export function initCredits() {
     delete state.global.credits.mode;
     if (first) {
       state.events.creditsReturned = true;
-      state.events.thirdAfterCredits = { cursor: 0, nextAt: Date.now() + 2000 };
+      state.events.thirdAfterCredits = { cursor: 0, nextAt: Date.now() + CONFIG.credits.RETURN_DELAY_MS };
     }
     save();
     panel.hidden = true;

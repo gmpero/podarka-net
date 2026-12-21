@@ -127,7 +127,9 @@ function finishSpin() {
   if (!pending) return;
   clearTimeout(spinTimeout);
   stopGameSound(wheelSound);
-  const { amount, number, outcome, position, text } = pending;
+  const { amount, number, outcome } = pending;
+  const position = pending.position ?? state.position;
+  const text = pending.text ?? "";
   const level2 = Number.isFinite(pending.sectorWidth);
   let payout = 0;
   if (level2 && state.global.current === 2 && outcome === "real") {
@@ -185,7 +187,7 @@ function resumeSpin() {
     return;
   }
   const start = state.position;
-  const end = start + CONFIG.wheel.WHEEL_TURNS * fullTurn + normalize(pending.position - start);
+  const end = start + CONFIG.wheel.WHEEL_TURNS * fullTurn + normalize((pending.position ?? state.position) - start);
   if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
     const disk = $("disk");
     const timeline = { duration: CONFIG.wheel.SPIN_DURATION_MS, easing: "cubic-bezier(.1,.7,.15,1)", fill: "forwards" };

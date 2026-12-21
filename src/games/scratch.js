@@ -4,12 +4,11 @@ import { settleResult } from "../results.js";
 import { recordEvent } from "../achievements.js";
 import { SCRATCH_TEXT } from "../content/games.js";
 import { CONFIG } from "../../game.config.js";
-import { SCRATCH_ART_NAMES } from "../content.js";
 import { $, button } from "../dom.js";
 import { pick } from "../random.js";
 import { refreshChallenge } from "../navigation-hooks.js";
 import { state, save } from "../state.js";
-import { postPrizeWin, realJackpot, isVictoryActive } from "../rules.js";
+import { activeRoundGame, postPrizeWin, realJackpot, isVictoryActive } from "../rules.js";
 import { plannedScratchEvent } from "../scratch-events.js";
 import { ROBOT_CHECK } from "../content/robot-check.js";
 import { openRobotCheck, robotCheckAvailable } from "../robot-check.js";
@@ -18,39 +17,39 @@ import { challengeResultLine } from "../progression.js";
 import { playScratchSound, stopScratchSound } from "../audio.js";
 import { symbolIcon, symbolName, renderFixedCost } from "../game-ui.js";
 import { LEVEL_SCRATCH } from "../content/level-scratch.js";
-import { levelScratchCanClaim } from "./level-scratch-card.js";
-import { buyLevelScratch, claimLevelScratch, discardLevelScratch, revealLevelScratch } from "./level-scratch.js";
+import { levelScratchCanClaim, newLevelScratchCard, ordinarySymbols as SCRATCH_SYMBOLS } from "./level-scratch-card.js";
+import { claimLevelScratch, discardLevelScratch, revealLevelScratch } from "./level-scratch.js";
 import { isFreePlay, isVip, usesLevelTwo } from "../game-variants.js";
 import { useNextVersion } from "../cycle-rules.js";
 import { EXPANDED_SCRATCH } from "../content/expanded-scratch.js";
 import { newExpandedCard } from "./expanded-scratch-card.js";
 import { expandedCanReveal, expandedCanClaim, claimExpandedCard, openExpandedStrip, revealExpandedCard } from "./expanded-scratch.js";
 
-const SCRATCH_SYMBOLS = ["win", "bonus", "lose", "red-bauble", "green-bauble", ...Object.keys(SCRATCH_ART_NAMES)];
-
 function buyScratch() {
-  if (isFreePlay(state) || isVip(state)) {
-    const { scratch } = state;
-    if ((scratch.round && !scratch.round.result) || !debit(CONFIG.scratch.SCRATCH_COST)) return;
-    useNextVersion(state, "scratch");
-    scratch.round = newExpandedCard(state, ++scratch.attempts);
-    save();
-    refreshChallenge("scratch");
-    return;
-  }
-  if (usesLevelTwo(state, "scratch")) return buyLevelScratch();
   const { round, special } = state.scratch;
-  if (special?.pendingCheck || (round && !round.result) || !debit(CONFIG.scratch.SCRATCH_COST)) return;
+  const expanded = isFreePlay(state) || isVip(state);
+  const frozen = !expanded && usesLevelTwo(state, "scratch");
+  if (frozen && (state.activeTab !== "scratch" || activeRoundGame(state))) return false;
+  if (!expanded && !frozen && special?.pendingCheck) return;
+  if ((round && !round.result) || !debit(CONFIG.scratch.SCRATCH_COST)) return false;
+  if (expanded) useNextVersion(state, "scratch");
   const attempt = ++state.scratch.attempts;
+  state.scratch.round = expanded ? newExpandedCard(state, attempt)
+    : frozen ? newLevelScratchCard(state, attempt) : newClassicCard(attempt, special);
+  save();
+  refreshChallenge("scratch");
+  return true;
+}
+
+function newClassicCard(attempt, special) {
   const outcome = scratchOutcome(attempt);
   const interval = state.storyComplete ? CONFIG.scratch.FALSE_AFTER : CONFIG.scratch.FALSE_BEFORE;
   const fake = outcome === "lose" && attempt % interval === 0;
   const teases = fake ? Math.min(CONFIG.scratch.MATCHES - 1, Math.random() < CONFIG.scratch.SECOND_SYMBOL_CHANCE ? 2 : 1) : 0;
   const symbols = scratchSymbols(attempt, Math.random, outcome, teases);
-  state.scratch.round = { outcome, amount: CONFIG.scratch.SCRATCH_COST, symbols, revealed: [], result: "" };
-  if (special) state.scratch.round.countsForSpecial = true;
-  save();
-  refreshChallenge("scratch");
+  const card = { outcome, amount: CONFIG.scratch.SCRATCH_COST, symbols, revealed: [], result: "" };
+  if (special) card.countsForSpecial = true;
+  return card;
 }
 
 function scratchOutcome(attempt, random = Math.random) {

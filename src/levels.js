@@ -67,7 +67,7 @@ export function totals(progress) {
 
 export function syncProgress(progress) {
   const { current } = progress.global;
-  if (current === 2 && progress.spinCount >= 5) unlockItem(progress, "compass");
+  if (current === 2 && progress.spinCount >= CONFIG.wheel.COMPASS_UNLOCK_SPINS) unlockItem(progress, "compass");
   progress.global.highestBalance = highestLevelBalance(progress);
   progress.global.statistics = totals(progress);
   const prefix = current + "/" + progress.cycle + "/";

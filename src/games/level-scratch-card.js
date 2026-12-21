@@ -2,7 +2,7 @@ import { CONFIG } from "../settings.js";
 import { pick, randomInt } from "../random.js";
 import { SCRATCH_ART_NAMES } from "../content.js";
 
-const ordinarySymbols = ["win", "bonus", "lose", "red-bauble", "green-bauble", ...Object.keys(SCRATCH_ART_NAMES)];
+export const ordinarySymbols = ["win", "bonus", "lose", "red-bauble", "green-bauble", ...Object.keys(SCRATCH_ART_NAMES)];
 
 export function newLevelScratchCard(progress, attempt, random = Math.random) {
   const { scratch: config } = CONFIG;

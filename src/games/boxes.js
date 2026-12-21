@@ -26,6 +26,19 @@ const BOX_LOSS_SYMBOLS = ["lose", ...Object.keys(BOX_LOSS_ITEMS)];
 let roundToAnimate;
 let openingTimeout;
 
+const classicPrizes = ["win", "lose", "bonus"];
+
+// Сохраняем случайный выбор отдельно от старого формата round.
+function planClassicBox(attempt) {
+  const offset = Math.floor(Math.random() * classicPrizes.length);
+  let forced = null;
+  if (!state.hammer.earned && attempt >= state.prizeAttempts.boxes) forced = "hammer";
+  else if (isPrizeAttempt(state, "boxes", attempt)) forced = "jackpot";
+  else if (realJackpot(state)) forced = "real";
+  else if ("boxes" in state.digits) forced = postPrizeWin() ? "win" : pick(["lose", "bonus"]);
+  return { attempt, offset, forced };
+}
+
 function startBoxRound() {
   const amount = CONFIG.boxes.BOX_COST;
   if (activeRoundGame(state) || !debit(amount)) return;
@@ -48,6 +61,7 @@ function startBoxRound() {
       : { choosing: true, amount, attempt, prizes };
     state.boxes.round.expanded = true;
   } else {
+    if (!level2) state.boxes.plan = planClassicBox(state.boxes.attempts + 1);
     if (level2 && "boxes" in state.digits) state.boxes.jackpotAt ??= state.boxes.attempts;
     state.boxes.round = level2 ? newLevelBoxRound(state, amount, now, reducedMotion) : { choosing: true, amount };
   }
@@ -204,9 +218,12 @@ function drawBox(index) {
   const animationMs = boxOpeningDuration();
   markAnimation(animationMs);
   const attempt = ++state.boxes.attempts;
-  const prizes = ["win", "lose", "bonus"];
-  const offset = Math.floor(Math.random() * prizes.length);
-  const contents = prizes.map((_, i) => prizes[(i + offset) % prizes.length]);
+  const saved = state.boxes.plan;
+  const valid = saved?.attempt === attempt && Number.isInteger(saved.offset) && classicPrizes[saved.offset] &&
+    [null, ...classicPrizes, "hammer", "jackpot", "real"].includes(saved.forced);
+  const { offset, forced } = valid ? saved : planClassicBox(attempt);
+  delete state.boxes.plan;
+  const contents = classicPrizes.map((_, i) => classicPrizes[(i + offset) % classicPrizes.length]);
   const falseRange = state.storyComplete ? CONFIG.boxes.FALSE_AFTER : CONFIG.boxes.FALSE_BEFORE;
   if (state.boxes.falseMode !== state.storyComplete) {
     state.boxes.falseMode = state.storyComplete;
@@ -214,15 +231,13 @@ function drawBox(index) {
   }
   const falseDue = attempt >= state.boxes.falseAt;
   if (falseDue) state.boxes.falseAt = attempt + randomInt(falseRange);
-  if (!isFreePlay(state) && !usesLevelTwo(state, "boxes") && !state.hammer.earned && attempt >= state.prizeAttempts.boxes) {
+  if (forced === "hammer") {
     state.hammer = { earned: true, held: true, used: false };
     state.boxes.digitAt = attempt + randomInt(CONFIG.boxes.AFTER_HAMMER);
     contents[index] = "hammer";
-  } else if (isPrizeAttempt(state, "boxes", attempt)) contents[index] = "jackpot";
-  else if (realJackpot(state)) contents[index] = "real";
-  else if ("boxes" in state.digits) {
-    const prize = postPrizeWin() ? "win" : pick(["lose", "bonus"]);
-    const prizeIndex = contents.indexOf(prize);
+  } else if (forced === "jackpot" || forced === "real") contents[index] = forced;
+  else if (forced) {
+    const prizeIndex = contents.indexOf(forced);
     [contents[index], contents[prizeIndex]] = [contents[prizeIndex], contents[index]];
   }
   const chosen = contents[index];

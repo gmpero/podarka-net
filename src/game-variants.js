@@ -1,3 +1,4 @@
+import { CONFIG } from "./settings.js";
 import { GAME_IDS } from "./content.js";
 
 export function isFreePlay(progress) {
@@ -13,5 +14,5 @@ export function usesLevelTwo(progress, game) {
 }
 
 export function drawGameVersions(random = Math.random) {
-  return Object.fromEntries(GAME_IDS.map(id => [id, random() < .5 ? 1 : 2]));
+  return Object.fromEntries(GAME_IDS.map(id => [id, random() < CONFIG.cycles.INITIAL_CLASSIC_CHANCE ? 1 : 2]));
 }

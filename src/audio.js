@@ -2,7 +2,7 @@ import { CONFIG } from "../game.config.js";
 import { $ } from "./dom.js";
 import { state } from "./state.js";
 import { prepareGameSound, unlockGameSounds, gameSoundPlaying, playBufferedGameSound, stopGameSound, connectMusicGain } from "./game-sounds.js";
-import { createMusicPlayer } from "./music.js";
+import { createMusicPlayer, fallbackHeadroom } from "./music.js";
 
 const soundStorageKey = CONFIG.storage.SOUND_KEY;
 let musicEnabled = true;
@@ -47,13 +47,22 @@ export function playCreditsAudio(seconds) {
   if (creditsTrack.ended || Math.abs(creditsTrack.currentTime - seconds) > .001) {
     creditsTrack.currentTime = seconds;
   }
+  const level = CONFIG.music.MASTER_VOLUME * CONFIG.music.TRACKS.credits.volume;
+  const gain = connectMusicGain(creditsTrack);
+  if (gain) gain.value = level;
+  creditsTrack.volume = gain ? 1 : level / fallbackHeadroom();
   return creditsTrack.play();
 }
 
 export { creditsTrack };
 
-const transitionSound = new Audio("assets/audio/effects/screen-transition.wav");
-transitionSound.volume = 0.05;
+const audio = CONFIG.audio;
+function effect(path, volume) {
+  const track = new Audio(path);
+  prepareGameSound(track, audio.EFFECTS_VOLUME * volume);
+  return track;
+}
+const transitionSound = effect("assets/audio/effects/screen-transition.wav", audio.TRANSITION_VOLUME);
 const music = createMusicPlayer(musicTrack, {
   play() {
     if (!effectsEnabled || document.hidden) return 0;
@@ -62,32 +71,22 @@ const music = createMusicPlayer(musicTrack, {
   },
   stop() { stopGameSound(transitionSound); }
 });
-const wheelSound = new Audio("assets/audio/effects/wheel-spin.wav");
-wheelSound.volume = 1;
-const slotSound = new Audio("assets/audio/effects/slot-spin.wav");
-slotSound.volume = CONFIG.audio.SLOT_VOLUME;
-const scratchSound = new Audio("assets/audio/effects/scratch-foil.wav");
-scratchSound.volume = CONFIG.audio.SCRATCH_VOLUME;
-const giftSound = new Audio("assets/audio/effects/gift-open.wav");
-giftSound.volume = CONFIG.audio.GIFT_VOLUME;
-const extraEffects = Object.fromEntries(["jackpot", "coin", "hit", "armored-hit", "valera-break", "achievement", "message", "valera-ad", "robot-bomb"].map(name => {
-  const track = new Audio("assets/audio/effects/effect-" + name + ".wav");
-  track.preload = "auto";
-  track.volume = name === "valera-ad" ? CONFIG.valeraAds.SOUND_VOLUME : CONFIG.audio.VICTORY_VOLUME;
-  return [name, track];
-}));
+const wheelSound = effect("assets/audio/effects/wheel-spin.wav", audio.WHEEL_VOLUME);
+const slotSound = effect("assets/audio/effects/slot-spin.wav", audio.SLOT_VOLUME);
+const scratchSound = effect("assets/audio/effects/scratch-foil.wav", audio.SCRATCH_VOLUME);
+const giftSound = effect("assets/audio/effects/gift-open.wav", audio.GIFT_VOLUME);
+const extraEffects = {
+  "jackpot": effect("assets/audio/effects/effect-jackpot.wav", audio.VICTORY_VOLUME),
+  "coin": effect("assets/audio/effects/effect-coin.wav", audio.COIN_VOLUME),
+  "hit": effect("assets/audio/effects/effect-hit.wav", audio.HIT_VOLUME),
+  "armored-hit": effect("assets/audio/effects/effect-armored-hit.wav", audio.ARMORED_VOLUME),
+  "valera-break": effect("assets/audio/effects/effect-valera-break.wav", audio.BREAK_VOLUME),
+  "achievement": effect("assets/audio/effects/effect-achievement.wav", audio.ACHIEVEMENT_VOLUME),
+  "message": effect("assets/audio/effects/effect-message.wav", audio.MESSAGE_VOLUME),
+  "valera-ad": effect("assets/audio/effects/effect-valera-ad.wav", CONFIG.valeraAds.SOUND_VOLUME),
+  "robot-bomb": effect("assets/audio/effects/effect-robot-bomb.wav", audio.BOMB_VOLUME),
+};
 const effectTracks = [transitionSound, wheelSound, slotSound, scratchSound, giftSound, ...Object.values(extraEffects)];
-prepareGameSound(transitionSound);
-prepareGameSound(wheelSound);
-prepareGameSound(slotSound);
-prepareGameSound(scratchSound);
-prepareGameSound(giftSound);
-prepareGameSound(extraEffects.coin);
-prepareGameSound(extraEffects.jackpot);
-prepareGameSound(extraEffects["valera-break"]);
-prepareGameSound(extraEffects["armored-hit"]);
-prepareGameSound(extraEffects["valera-ad"]);
-prepareGameSound(extraEffects["robot-bomb"]);
 
 export function playEffect(name) {
   if (!effectsEnabled) return;

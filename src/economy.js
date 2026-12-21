@@ -27,7 +27,10 @@ function debit(cost) {
   return true;
 }
 
+const validCoins = amount => Number.isSafeInteger(amount) && amount >= 0;
+
 function credit(coins) {
+  if (!validCoins(coins)) return 0;
   const added = Math.max(0, Math.min(coins, CONFIG.economy.MAX_BALANCE - state.balance));
   state.balance += added;
   return added;
@@ -40,6 +43,7 @@ export function creditGameWin(coins) {
 }
 
 export function replacePayout(previous, next) {
+  if (!validCoins(previous) || !validCoins(next)) return;
   if (next >= previous) credit(next - previous);
   else if (previous - next >= state.balance) forfeitBalance();
   else state.balance -= previous - next;

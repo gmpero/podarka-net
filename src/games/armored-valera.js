@@ -83,7 +83,7 @@ export function strikeArmoredValera() {
   armor.hits++;
   state.global.playStatistics.hits++;
   armor.lastHitLine = ARMORED_HIT_LINES[armor.hits] ?? null;
-  if (armor.hits === 3) unlockItem(state, "timeMachine");
+  if (armor.hits === CONFIG.slot.MACHINE_UNLOCK_HITS) unlockItem(state, "timeMachine");
   recordEvent("armoredStrike");
   save();
   stopEffect("armored-hit");

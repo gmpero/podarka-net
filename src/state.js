@@ -167,7 +167,11 @@ function restoreLocal(raw) {
       !Array.isArray(armor.lines) || !armor.lines.every(line => typeof line === "string") ||
       !Number.isInteger(armor.cursor) || !armor.lines[armor.cursor] ||
       !(armor.nextAt === null || Number.isFinite(armor.nextAt)))) delete saved.slot.armored;
-  if (!isRecord(saved.pendingSpin)) saved.pendingSpin = null;
+  const spin = saved.pendingSpin;
+  if (!isRecord(spin) || !Number.isSafeInteger(spin.amount) || spin.amount <= 0 ||
+      !Number.isSafeInteger(spin.number) || spin.number <= 0 || !Number.isFinite(spin.endAt) ||
+      (spin.position != null && !Number.isFinite(spin.position)) || (spin.text != null && typeof spin.text !== "string") ||
+      !["win", "lose", "real", "jackpot", "bonus"].includes(spin.outcome)) saved.pendingSpin = null;
   if (raw.welcomeHintUsed == null) delete saved.welcomeHintUsed;
   if (!raw.scratch?.digitPlanInitialized) saved.scratch.digitPlanInitialized = false;
   if (!saved.scratch.digitPlanInitialized) {

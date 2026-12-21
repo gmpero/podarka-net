@@ -10,19 +10,25 @@ export function validateConfig(config) {
       typeof config.levels[i].title === "string" && config.levels[i].title.trim() &&
       Number.isSafeInteger(config.levels[i].openingCoins) && config.levels[i].openingCoins >= 0), "levels");
   requireValue(/^\d{4}$/.test(config.story?.FINAL_PASSWORD) && typeof config.story.FINAL_PASSWORD === "string", "story.FINAL_PASSWORD");
-  requireValue(["EXIT_AFTER_MS", "SAVE_INTERVAL_MS"]
+  requireValue(["EXIT_AFTER_MS", "SAVE_INTERVAL_MS", "RETURN_DELAY_MS"]
     .every(key => Number.isSafeInteger(config.credits?.[key]) && config.credits[key] > 0), "credits");
+  const { CUES, PORTAL_END_SECONDS, OUTRO_SECONDS, REFERENCE_SECONDS } = config.credits;
+  requireValue(Array.isArray(CUES) && CUES.length === 9 && CUES[0] === 0 &&
+    CUES.every((t, i) => Number.isFinite(t) && (!i || t > CUES[i - 1])) &&
+    [PORTAL_END_SECONDS, OUTRO_SECONDS, REFERENCE_SECONDS].every(Number.isFinite) &&
+    CUES[5] < PORTAL_END_SECONDS && PORTAL_END_SECONDS < CUES[6] &&
+    CUES.at(-1) < OUTRO_SECONDS && OUTRO_SECONDS < REFERENCE_SECONDS, "credits.timeline");
   const values = {
     storage: "STORAGE_KEY SOUND_KEY FORMAT_VERSION",
     archive: "UNPACK_MS ZOOM_MS",
     captcha: "CAPTCHA_SEEDS CAPTCHA_MIN_LENGTH CAPTCHA_MAX_LENGTH CAPTCHA_DIGIT_SUM",
-    economy: "START_BALANCE MIN_STAKE MID_STAKE WIN_MULTIPLIER SUPPORT_COINS MAX_BALANCE",
-    cycles: "VIP_AFTER_NUMBERS JACKPOT_INTERVAL WIN_CHANCE VARIANT_SWITCH_CHANCE",
+    economy: "START_BALANCE MIN_STAKE MID_STAKE WIN_MULTIPLIER LEVEL_SUPPORT_COINS SUPPORT_COINS MAX_BALANCE",
+    cycles: "VIP_AFTER_NUMBERS JACKPOT_INTERVAL WIN_CHANCE INITIAL_CLASSIC_CHANCE VARIANT_SWITCH_CHANCE",
     vip: "WHEEL_WIN_CHANCE BOX_RISK_CHANCE SCRATCH_WIN_CHANCE",
     cards: "WELCOME_COUNT CARD_PIN CARD_COINS LIMIT SPAWN_ON_LOW_BALANCE COINS PIN_RANGE RECOVERY_COINS FLIP_MS PULSE_MS",
     progression: "PRIZE_ATTEMPTS POST_PRIZE_WIN_CHANCE NEAR_MISS_FIRST NEAR_MISS_INTERVALS REMINDER_EVERY VICTORY_MS WIN_MS REAL_JACKPOT_CHANCE REAL_JACKPOT_MULTIPLIER",
-    wheel: "SPIN_DURATION_MS WIN_CHANCE_MIN WIN_CHANCE_MID WIN_CHANCE_ALL BONUS_CHANCE_MIN BONUS_COINS WHEEL_TURNS WHEEL_SECTORS NEAR_MISS_ANGLE NEAR_MISS_OFFSET",
-    slot: "SLOT_WIN_CHANCE_MIN WIN_CHANCE_MID WIN_CHANCE_ALL SPIN_MS NEAR_MISS_MS PREVIEW_MS REVEAL_MS REPLACEMENT_MS FAST_REEL_MS REEL_MS DAMAGE_HITS PRIZE_SPINS HINT_SPINS MILESTONES SHAKE_MS ARMORED_INTRO_MS ARMORED_NEAR_MISS_INTERVAL REWIND_MS",
+    wheel: "SPIN_DURATION_MS WIN_CHANCE_MIN WIN_CHANCE_MID WIN_CHANCE_ALL BONUS_CHANCE_MIN BONUS_COINS WHEEL_TURNS COMPASS_UNLOCK_SPINS MATH_AD_SPINS WHEEL_SECTORS NEAR_MISS_ANGLE NEAR_MISS_OFFSET",
+    slot: "SLOT_WIN_CHANCE_MIN WIN_CHANCE_MID WIN_CHANCE_ALL SPIN_MS NEAR_MISS_MS PREVIEW_MS REVEAL_MS REPLACEMENT_MS FAST_REEL_MS REEL_MS DAMAGE_HITS PRIZE_SPINS HINT_SPINS MILESTONES SHAKE_MS ARMORED_INTRO_MS MACHINE_UNLOCK_HITS ARMORED_NEAR_MISS_INTERVAL REWIND_MS",
     boxes: "BOX_COST AFTER_HAMMER FALSE_BEFORE FALSE_AFTER MULTI_FROM SHOW_CONTENTS_MS SHUFFLE_MS FAST_SHUFFLE_MS FAST_SHUFFLE_ATTEMPT TIME_MACHINE_INTERVAL REPEAT_JACKPOT_INTERVAL",
     valeraAds: "WARNING_HIT ACTIVATE_HIT MAX_WINDOWS WINDOWS_PER_CLOSE CHAT_HINT_CLOSES SOUND_INTERVAL_MS SOUND_VOLUME",
     adblock: "KEY INSTALL_MS UPDATE_MS STAGE_ENDS PAUSES",
@@ -31,8 +37,8 @@ export function validateConfig(config) {
     chat: "CHAT_TYPING_DELAY_MS SECOND_LEVEL_TYPING_DELAY_MS NEXT_PHRASE_MS CARD_HINT_ACTIVE_MS SERIES_LINE_MS POST_STORY_HINT_MS ACTIVE_TICK_MS",
     achievements: "SUPPORT_GRANTS GAME_ATTEMPTS ARMORED_HITS BALANCE_TARGET TOAST_MS",
     loader: "PHRASE_MS WORKER_WAIT_MS PREVIEW_MS FIRST_VISIT_MS ARCHIVE_REVISIT_MS SLOW_MS PARALLEL_IMAGES SEEN_KEY",
-    audio: "SLOT_VOLUME SCRATCH_VOLUME GIFT_VOLUME VICTORY_VOLUME WHEEL_RECORDING_SECONDS SLOT_RECORDING_SECONDS",
-    music: "FADE_MS FADE_IN_MS FADE_IN_START_FRACTION TRANSITION_MS ZONES TRACKS",
+    audio: "EFFECTS_VOLUME TRANSITION_VOLUME WHEEL_VOLUME COIN_VOLUME HIT_VOLUME ARMORED_VOLUME BREAK_VOLUME ACHIEVEMENT_VOLUME MESSAGE_VOLUME BOMB_VOLUME SLOT_VOLUME SCRATCH_VOLUME GIFT_VOLUME VICTORY_VOLUME WHEEL_RECORDING_SECONDS SLOT_RECORDING_SECONDS",
+    music: "MASTER_VOLUME FADE_MS FADE_IN_MS FADE_IN_START_FRACTION TRANSITION_MS ZONES TRACKS",
     visuals: "STARTUP_SPIN_MS WHEEL_BOUNCE_MS STAKE_TRANSITION_MS SLOT_ROLLING_MS BOX_OPEN_MS BOX_GLOW_MS BOX_GLOW_DELAY_MS BOX_PRIZE_MS BOX_PRIZE_DELAY_MS",
     cache: "PREFIX VERSION"
   };
@@ -76,7 +82,7 @@ export function validateConfig(config) {
     captcha.CAPTCHA_SEEDS.every(seed => typeof seed === "string" && seed.length && [...seed].length < captcha.CAPTCHA_MAX_LENGTH &&
       (seed.match(/\d/g) ?? []).reduce((sum, digit) => sum + Number(digit), 0) <= captcha.CAPTCHA_DIGIT_SUM), "captcha.CAPTCHA_SEEDS");
   requireValue(integer(economy.START_BALANCE, 0) && integer(economy.MIN_STAKE) && integer(economy.MID_STAKE, economy.MIN_STAKE) &&
-    integer(economy.SUPPORT_COINS) && Number.isFinite(economy.WIN_MULTIPLIER) && economy.WIN_MULTIPLIER > 0, "economy");
+    integer(economy.LEVEL_SUPPORT_COINS) && integer(economy.SUPPORT_COINS) && Number.isFinite(economy.WIN_MULTIPLIER) && economy.WIN_MULTIPLIER > 0, "economy");
   requireValue(cards.WELCOME_COUNT === 0 || cards.WELCOME_COUNT === 1, "cards.WELCOME_COUNT");
   requireValue(typeof cards.SPAWN_ON_LOW_BALANCE === "boolean", "cards.SPAWN_ON_LOW_BALANCE");
   requireValue(typeof cards.CARD_PIN === "string" && /^\d{4}$/.test(cards.CARD_PIN) && integer(cards.CARD_COINS) &&
@@ -85,6 +91,8 @@ export function validateConfig(config) {
     cards.LIMIT <= cards.PIN_RANGE[1] - cards.PIN_RANGE[0] + (Number(cards.CARD_PIN) >= cards.PIN_RANGE[0] &&
       Number(cards.CARD_PIN) <= cards.PIN_RANGE[1] ? 0 : 1), "cards.LIMIT/PIN_RANGE");
   for (const id of rangedPrizeGames) requireValue(range(progression.PRIZE_ATTEMPTS[id]), `progression.PRIZE_ATTEMPTS.${id}`);
+  requireValue(integer(wheel.COMPASS_UNLOCK_SPINS) && integer(wheel.MATH_AD_SPINS, wheel.COMPASS_UNLOCK_SPINS) &&
+    integer(slot.MACHINE_UNLOCK_HITS), "item thresholds");
   requireValue(integer(slot.PRIZE_SPINS), "slot.PRIZE_SPINS");
   requireValue(range(slot.ARMORED_NEAR_MISS_INTERVAL), "slot.ARMORED_NEAR_MISS_INTERVAL");
   requireValue(integer(progression.REMINDER_EVERY) && integer(progression.NEAR_MISS_FIRST) &&
@@ -148,7 +156,7 @@ export function validateConfig(config) {
   const musicTrack = track => musicFile(track?.file) && (track.loop === false || musicFile(track.level2File)) &&
     Number.isFinite(track.volume) && track.volume >= 0;
   const { ZONES, TRACKS } = config.music;
-  requireValue(Object.values(TRACKS).every(musicTrack) &&
+  requireValue(TRACKS?.credits?.loop === false && ZONES && Object.values(TRACKS).every(musicTrack) &&
     ["intro", "chat", "games", "slot", "wheel", "boxes", "scratch", "credits"].every(zone =>
       Object.hasOwn(ZONES, zone) && (ZONES[zone] === null || Object.hasOwn(TRACKS, ZONES[zone]))), "music tracks");
 }

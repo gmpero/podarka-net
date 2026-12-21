@@ -16,10 +16,16 @@ function storeProgress(progress) {
   try {
     const key = progressKey(CONFIG.storage.STORAGE_KEY);
     if (protectedRaw != null) {
-      let backup = key + ":recovery";
-      for (let i = 1; localStorage.getItem(backup) != null && localStorage.getItem(backup) !== protectedRaw; i++)
-        backup = key + ":recovery:" + i;
-      localStorage.setItem(backup, protectedRaw);
+      const base = key + ":recovery";
+      for (let i = 0; ; i++) {
+        const backup = i ? base + ":" + i : base;
+        const existing = localStorage.getItem(backup);
+        if (existing === protectedRaw) break;
+        if (existing == null) {
+          localStorage.setItem(backup, protectedRaw);
+          break;
+        }
+      }
       acceptProgress();
     }
     localStorage.setItem(key, JSON.stringify(progress));

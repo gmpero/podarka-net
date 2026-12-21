@@ -1,28 +1,16 @@
 import { CONFIG } from "../settings.js";
 import { LEVEL_SCRATCH } from "../content/level-scratch.js";
 import { recordEvent } from "../achievements.js";
-import { creditGameWin, debit, winPayout } from "../economy.js";
+import { creditGameWin, winPayout } from "../economy.js";
 import { recordRoundStatistics } from "../play-statistics.js";
 import { markAnimation, setScratching } from "../game-activity.js";
 import { findItem } from "../items.js";
 import { refreshChallenge, renderScreen } from "../navigation-hooks.js";
 import { randomInt } from "../random.js";
 import { settleResult } from "../results.js";
-import { usesLevelTwo } from "../game-variants.js";
-import { activeRoundGame } from "../rules.js";
 import { playEffect, stopScratchSound } from "../audio.js";
 import { state, save } from "../state.js";
-import { levelScratchCanClaim, newLevelScratchCard } from "./level-scratch-card.js";
-
-export function buyLevelScratch() {
-  const scratch = state.scratch;
-  if (!usesLevelTwo(state, "scratch") || state.activeTab !== "scratch" || activeRoundGame(state) ||
-      !debit(CONFIG.scratch.SCRATCH_COST)) return false;
-  scratch.round = newLevelScratchCard(state, ++scratch.attempts);
-  save();
-  refreshChallenge("scratch");
-  return true;
-}
+import { levelScratchCanClaim } from "./level-scratch-card.js";
 
 function finishCard(round, outcome, text) {
   const scratch = state.scratch;

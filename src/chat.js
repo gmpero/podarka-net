@@ -269,7 +269,7 @@ function supportRequest() {
   if (!state.gamesUnlocked) return null;
   if (state.global.current > 1) {
     if (state.balance >= minimumCost(state.support.game) || activeRoundGame(state)) return null;
-    const coins = 3000;
+    const coins = CONFIG.economy.LEVEL_SUPPORT_COINS;
     const botReplies = state.global.current === 2 && state.recoveryReplies === 0
       ? FIRST_RETURNING_PLAYER_GRANT : [pick(LEVEL_GRANTS)];
     return { coins, userText: "У меня закончились монеты.", botReplies };

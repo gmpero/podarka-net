@@ -91,9 +91,19 @@ function trackVisiblePlayTime() {
     last = now;
     if (unsaved && (flush || unsaved >= 15000) && save()) unsaved = 0;
   }
-  const timer = setInterval(sample, 1000);
-  timer.unref?.();
-  document.addEventListener("visibilitychange", () => sample(true));
+  let timer;
+  function syncTimer() {
+    clearInterval(timer);
+    if (!document.hidden) {
+      timer = setInterval(sample, 1000);
+      timer.unref?.();
+    }
+  }
+  syncTimer();
+  document.addEventListener("visibilitychange", () => {
+    sample(true);
+    syncTimer();
+  });
   globalThis.addEventListener?.("pagehide", () => sample(true));
 }
 function renderLevel() {

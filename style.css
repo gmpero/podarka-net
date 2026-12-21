@@ -585,7 +585,6 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
 #game-welcome-note { min-height: 0; overflow: auto; }
 #game-welcome-enter { flex: none; margin-top: auto; }
 
-.support-request { flex: none; align-self: center; margin: 6px 12px 12px; min-height: 44px; font-size: 1rem; }
 .challenge-screen { display: flex; overflow: hidden auto; padding: 28px 18px 14px; }
 #challenge { position: relative; }
 #challenge:has(#valera-ads:not([hidden])) { overflow: clip; }
@@ -2066,13 +2065,14 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
   clip-path: inset(50%);
   white-space: nowrap;
 }
-#credits-scroll > :is(.credits-strip, .credits-portal-hero) {
+#credits-film { position: relative; }
+#credits-film > :is(.credits-strip, .credits-portal-hero) {
   position: relative;
   padding: 0;
   overflow: hidden;
   isolation: isolate;
 }
-#credits-scroll > :is(.credits-strip, .credits-portal-hero)::before { display: none; }
+#credits-film > :is(.credits-strip, .credits-portal-hero)::before { display: none; }
 #credits-scroll .credits-strip + .credits-strip {
   border-top: clamp(2px, .7vw, 3.75px) solid #fbfbfb;
 }
@@ -2123,7 +2123,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
 #credits-scroll .credit.author .name { font-size: clamp(23px, 5.9vw, 31px); font-weight: 600; }
 #credits-scroll .credit.finale .name { font-weight: 600; }
 #credits-scroll #credits-results {
-  min-height: 100%;
+  min-height: 100cqh;
   padding: clamp(36px, 10cqh, 90px) 25px 152px;
   display: flex;
   flex-direction: column;
