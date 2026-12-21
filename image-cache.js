@@ -32,7 +32,7 @@ async function loadImage(request) {
 self.addEventListener("fetch", event => {
   const request = event.request;
   if (request.method !== "GET" || request.destination !== "image" ||
-      !request.url.startsWith(assetDirectory.href) || !new URL(request.url).pathname.endsWith(".png")) return;
+      !request.url.startsWith(assetDirectory.href) || !/\.(png|webp)$/.test(new URL(request.url).pathname)) return;
   // Share only identical image requests. Each consumer needs its own body.
   const key = JSON.stringify([request.url, request.mode, request.credentials, [...(request.headers ?? [])]]);
   let pending = pendingImages.get(key);

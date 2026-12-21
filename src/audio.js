@@ -16,6 +16,42 @@ try {
 }
 
 const musicTrack = new Audio();
+const creditsTrack = new Audio();
+creditsTrack.preload = "auto";
+creditsTrack.loop = false;
+let creditsAudioUrl;
+let creditsAudioDownload;
+
+export function prepareCreditsAudio() {
+  creditsAudioDownload ??= fetch(CONFIG.music.TRACKS.credits.file)
+    .then(response => {
+      if (!response.ok) throw new Error("Credits audio download failed");
+      return response.blob();
+    })
+    .then(blob => {
+      creditsAudioUrl = URL.createObjectURL(blob);
+      if (!creditsTrack.src) restoreCreditsAudio();
+    })
+    .catch(() => { creditsAudioDownload = undefined; });
+  return creditsAudioDownload;
+}
+
+export function restoreCreditsAudio() {
+  creditsTrack.src = creditsAudioUrl ?? CONFIG.music.TRACKS.credits.file;
+}
+
+export function playCreditsAudio(seconds) {
+  if (!musicEnabled) return false;
+  if (!creditsTrack.src) restoreCreditsAudio();
+  // Reuse the paused media position when continuing in the same session.
+  if (creditsTrack.ended || Math.abs(creditsTrack.currentTime - seconds) > .001) {
+    creditsTrack.currentTime = seconds;
+  }
+  return creditsTrack.play();
+}
+
+export { creditsTrack };
+
 const transitionSound = new Audio("assets/audio/effects/screen-transition.wav");
 transitionSound.volume = 0.05;
 const music = createMusicPlayer(musicTrack, {
@@ -112,7 +148,8 @@ function playSlotSound() {
 }
 
 export function syncMusicZone(zone, level = state.global.current) {
-  music.select(zone, level);
+  if (zone === "credits") music.pause();
+  music.select(zone === "credits" ? "credits-silent" : zone, level);
 }
 
 function startAudio() {
@@ -126,6 +163,7 @@ function startAudio() {
 function syncAudioVisibility() {
   if (document.hidden) {
     music.pause();
+    creditsTrack.pause();
     for (const track of effectTracks) stopGameSound(track);
   } else {
     startAudio();
@@ -149,6 +187,7 @@ function updateSoundSettings() {
   }
   renderSoundToggle();
   if (!musicEnabled) music.pause();
+  if (!musicEnabled) creditsTrack.pause();
   if (!effectsEnabled) {
     for (const track of effectTracks) stopGameSound(track);
   }

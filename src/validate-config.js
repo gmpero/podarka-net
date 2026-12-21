@@ -10,9 +10,8 @@ export function validateConfig(config) {
       typeof config.levels[i].title === "string" && config.levels[i].title.trim() &&
       Number.isSafeInteger(config.levels[i].openingCoins) && config.levels[i].openingCoins >= 0), "levels");
   requireValue(/^\d{4}$/.test(config.story?.FINAL_PASSWORD) && typeof config.story.FINAL_PASSWORD === "string", "story.FINAL_PASSWORD");
-  requireValue(["SCROLL_MS", "STATS_VIEWPORT_MS", "EXIT_AFTER_MS", "MANUAL_PAUSE_MS", "SAVE_INTERVAL_MS"]
-    .every(key => Number.isSafeInteger(config.credits?.[key]) && config.credits[key] > 0) &&
-    config.credits.EXIT_AFTER_MS <= config.credits.SCROLL_MS, "credits");
+  requireValue(["EXIT_AFTER_MS", "SAVE_INTERVAL_MS"]
+    .every(key => Number.isSafeInteger(config.credits?.[key]) && config.credits[key] > 0), "credits");
   const values = {
     storage: "STORAGE_KEY SOUND_KEY FORMAT_VERSION",
     archive: "UNPACK_MS ZOOM_MS",

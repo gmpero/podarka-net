@@ -12,7 +12,7 @@ export const CONFIG = {
     { title: "Подарка.нет VIP", version: "vip", openingCoins: 0 }
   ],
   story: { FINAL_PASSWORD: "0315" },
-  credits: { SCROLL_MS: 30000, STATS_VIEWPORT_MS: 12000, EXIT_AFTER_MS: 10000, MANUAL_PAUSE_MS: 3000, SAVE_INTERVAL_MS: 1000 },
+  credits: { EXIT_AFTER_MS: 10000, SAVE_INTERVAL_MS: 1000 },
   archive: {
     UNPACK_MS: 10000,
     ZOOM_MS: 850,
@@ -248,7 +248,7 @@ export const CONFIG = {
       wheel: { file: "assets/audio/music/wheel-of-fortune-loop.mp3", level2File: "assets/audio/music/wheel-of-fortune-loop-level2.mp3", volume: 0.65 },
       boxes: { file: "assets/audio/music/gift-boxes-loop.mp3", level2File: "assets/audio/music/gift-boxes-loop-level2.mp3", volume: 2.854 },
       scratch: { file: "assets/audio/music/scratch-cards-loop.mp3", level2File: "assets/audio/music/scratch-cards-loop-level2.mp3", volume: 1.292 },
-      credits: { file: "assets/audio/music/credits-the-climb.mp3", volume: 1, loop: false },
+      credits: { file: "assets/audio/music/credits-un-apex.mp3", volume: 1, loop: false },
     },
   },
   // Длительности и задержки CSS-анимаций в мс, целые числа от 0.
@@ -266,6 +266,6 @@ export const CONFIG = {
   // Версия кеша изображений. Меняйте при замене под тем же именем.
   cache: {
     PREFIX: "podarka-net-images-",
-    VERSION: "v6",
+    VERSION: "v7",
   },
 };

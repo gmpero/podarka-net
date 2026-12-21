@@ -22,7 +22,7 @@ import { compassDragging } from "./src/games/wheel-compass.js";
 import { storyIsAdvancing } from "./src/chat-events.js";
 import { armoredIntroPending } from "./src/games/armored-valera.js";
 import { setLevelTheme } from "./src/level-theme.js";
-import { initCredits, resumeCredits } from "./src/credits.js";
+import { initCredits, prepareCredits, resumeCredits } from "./src/credits.js";
 
 connectNavigation({ renderScreen, selectTab, refreshChallenge: renderChallenge });
 setLevelTheme(state.global.current);
@@ -97,6 +97,7 @@ function trackVisiblePlayTime() {
   globalThis.addEventListener?.("pagehide", () => sample(true));
 }
 function renderLevel() {
+  if (state.global.current >= 3) prepareCredits();
   if (state.global.current === 3 && !state.achievements.deep) {
     recordEvent("deep");
     save();
@@ -113,7 +114,9 @@ initVictory();
 initItemReward();
 initAchievements();
 initCredits();
+if (state.global.current >= 3) prepareCredits();
 initArchive(renderLevel, (level, complete, duration) => {
+  if (level === 3) prepareCredits();
   syncMusicZone("intro", level);
   showLevelLoading(level, complete, duration);
 }, () => !$("startup-loader").hidden || compassDragging() ||

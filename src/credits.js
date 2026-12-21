@@ -2,19 +2,21 @@ import { CONFIG } from "./settings.js";
 import { $ } from "./dom.js";
 import { state, save } from "./state.js";
 import { personalization } from "./personalization.js";
-import { syncMusicZone } from "./audio.js";
+import { creditsTrack, playCreditsAudio, prepareCreditsAudio, restoreCreditsAudio, syncMusicZone } from "./audio.js";
 import { renderScreen } from "./navigation-hooks.js";
 
-let frame;
-let lastFrame;
-let lastSaved;
-let manualUntil = 0;
-let fingerDown = false;
-let automaticPosition = 0;
-let expectedScroll = 0;
-let panel;
-let scroll;
-let previousFocus;
+const referenceDuration = 104.045714;
+const cueTimes = [0, 7.8, 15.5, 23, 31, 35, 50, 65, 82];
+let panel, scroll, previousFocus, frame, lastFrame, lastSaved, expectedScroll;
+let anchors, captions, portalCredit;
+let running = false;
+let silent = false;
+let autoplayBlocked = false;
+let manuallyScrolled = false;
+let time = 0;
+let generation = 0;
+let sourceUrl;
+let imagesPrepared = false;
 const number = new Intl.NumberFormat("ru");
 
 function formatPlayTime(milliseconds) {
@@ -25,28 +27,16 @@ function formatPlayTime(milliseconds) {
 }
 
 function renderStats() {
-  const locals = [state, ...Object.values(state.global.snapshots)];
-  const attempts = locals.reduce((sum, level) =>
-    sum + Object.keys(level.digits).length + (level.sentNumbers?.length ?? 0) * 4, 0);
-  const ads = locals.reduce((sum, level) => sum + (level.slot.adDefense?.closedWindows ?? 0), 0);
-  const { activeMs, spent, paid, wins, losses, jackpots, hits, partial } = state.global.playStatistics;
+  const { activeMs, spent, wins, losses, jackpots, partial } = state.global.playStatistics;
   const observed = (value, format = number.format) => partial && !value ? "—" : format(value);
   const groups = [
-    ["Обслуживание клиента", [
-      ["Активное время в игре", observed(activeMs, formatPlayTime)],
-      ["Пройдено испытаний", attempts],
-      ["Получено достижений", Object.values(state.achievements).filter(Boolean).length],
-    ]],
-    ["Финансовая деятельность", [
-      ["Выиграно раундов", observed(wins)],
-      ["Проиграно раундов", observed(losses)],
-      ["Количество джекпотов", observed(jackpots)],
+    ["Ваши показатели", [
+      ["Игрок", personalization.name ?? "Вы"],
+      ["Время в игре", observed(activeMs, formatPlayTime)],
+      ["Победы", observed(wins)],
+      ["Поражения", observed(losses)],
+      ["Джекпоты", observed(jackpots)],
       ["Потрачено монет", observed(spent)],
-      ["Выиграно монет", observed(paid)],
-    ]],
-    ["Моральный ущерб", [
-      ["Ударов по Валере", observed(hits)],
-      ["Рекламных окон закрыто", observed(ads)],
     ]],
   ];
   $("credits-statistics-note").hidden = !partial;
@@ -69,57 +59,121 @@ function renderStats() {
   }));
 }
 
-function position() {
-  const blocks = [...scroll.children];
-  const block = blocks.findLastIndex(section => section.offsetTop <= scroll.scrollTop + 1);
-  const section = blocks[Math.max(0, block)];
-  return { block: Math.max(0, block), fraction: Math.max(0, scroll.scrollTop - section.offsetTop) / Math.max(1, section.offsetHeight) };
+function duration() {
+  return Number.isFinite(creditsTrack.duration) && creditsTrack.duration > 0
+    ? creditsTrack.duration : referenceDuration;
 }
 
-function remember() {
-  const session = state.global.credits;
-  if (!session?.mode || panel.hidden) return;
-  Object.assign(session, position());
-  save();
+function rebuildTimeline() {
+  const scale = duration() / referenceDuration;
+  const results = $("credits-results").offsetTop;
+  const panels = [...scroll.children].slice(0, -1);
+  anchors = panels.map((section, index) => [cueTimes[index] * scale, section.offsetTop]);
+  const portal = anchors[5];
+  anchors.splice(6, 0, [43 * scale, portal[1]]);
+  const last = anchors.at(-1)[1];
+  anchors.push([96 * scale, last + (results - last) * .75], [duration(), results]);
+}
+
+function interpolate(value, from, to) {
+  if (value <= anchors[0][from]) return anchors[0][to];
+  for (let i = 1; i < anchors.length; i++) {
+    const a = anchors[i - 1], b = anchors[i];
+    if (value <= b[from]) {
+      const fraction = (value - a[from]) / Math.max(.00001, b[from] - a[from]);
+      return a[to] + (b[to] - a[to]) * fraction;
+    }
+  }
+  return anchors.at(-1)[to];
 }
 
 function move(top) {
   scroll.scrollTop = top;
   expectedScroll = scroll.scrollTop;
+  manuallyScrolled = false;
 }
 
-function restorePosition(session) {
-  const section = scroll.children[session.block] ?? scroll.children[0];
-  move(section.offsetTop + section.offsetHeight * (session.fraction ?? 0));
-  automaticPosition = scroll.scrollTop;
+function readManualPosition() {
+  if (scroll.scrollTop === expectedScroll) return false;
+  expectedScroll = scroll.scrollTop;
+  time = interpolate(expectedScroll, 1, 0);
+  manuallyScrolled = true;
+  return true;
 }
 
-function updateButtons(session) {
-  $("credits-exit").hidden = session.mode === "first" && session.elapsed < CONFIG.credits.EXIT_AFTER_MS;
-  $("credits-pause").hidden = session.mode === "replay" || session.reachedEnd === true;
-  $("credits-pause").textContent = session.paused ? "Продолжить прокрутку" : "Пауза";
-  $("credits-pause").setAttribute("aria-pressed", String(session.paused));
+function atResults() {
+  return scroll.scrollTop >= anchors.at(-1)[1] - 2;
+}
+
+function formatClock(value) {
+  const seconds = Math.floor(value);
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+}
+
+function update() {
+  const session = state.global.credits;
+  const position = atResults() ? duration() : time;
+  $("credits-time").textContent = formatClock(position);
+  $("credits-total").textContent = formatClock(Math.round(duration()));
+  const progress = $("credits-progress");
+  progress.max = duration();
+  progress.value = position;
+  progress.style.setProperty("--credits-progress", `${100 * position / duration()}%`);
+  $("credits-pause").textContent = running ? "Пауза" : atResults() ? "Сначала" : time > 0 ? "Продолжить" : "Начать";
+  $("credits-exit").hidden = session.mode === "first" && !atResults() && time * 1000 < CONFIG.credits.EXIT_AFTER_MS && !session.canExit;
+  if (!$("credits-exit").hidden) session.canExit = true;
+  const viewport = scroll.getBoundingClientRect?.();
+  if (!viewport) return;
+  for (const credit of captions) {
+    const bounds = credit.getBoundingClientRect();
+    const center = bounds.top + bounds.height / 2 - viewport.top;
+    const opacity = Math.max(0, Math.min(1, (center - 20) / 65, (viewport.height - 80 - center) / 90));
+    const gate = credit === portalCredit && !manuallyScrolled
+      ? Math.max(0, Math.min(1, (time * referenceDuration / duration() - 43) / .8)) : 1;
+    credit.style.opacity = opacity * gate;
+  }
+}
+
+function remember() {
+  if (panel.hidden || !state.global.credits?.mode) return;
+  const results = $("credits-results").offsetTop;
+  Object.assign(state.global.credits, {
+    layout: 3, time,
+    resultsOffset: atResults() ? Math.max(0, scroll.scrollTop - results) : null,
+  });
+  save();
+}
+
+function pause(keepScrollPosition = false) {
+  generation++;
+  if (running && !silent && !keepScrollPosition && !creditsTrack.seeking) {
+    time = creditsTrack.currentTime;
+    move(interpolate(time, 0, 1));
+  }
+  running = false;
+  cancelAnimationFrame(frame);
+  creditsTrack.pause();
+  update();
+  remember();
+}
+
+function showResults() {
+  time = duration();
+  move(anchors.at(-1)[1]);
+  pause(true);
 }
 
 function animate(now) {
-  const session = state.global.credits;
-  if (panel.hidden || !session?.mode || document.hidden) return;
-  const delta = lastFrame === undefined ? 0 : Math.min(100, now - lastFrame);
+  if (!running) return;
+  if (silent && lastFrame !== undefined) time += (now - lastFrame) / 1000;
+  if (!silent && !creditsTrack.seeking) time = creditsTrack.currentTime;
   lastFrame = now;
-  session.elapsed += delta;
-  if (session.elapsed >= CONFIG.credits.EXIT_AFTER_MS && $("credits-exit").hidden) updateButtons(session);
-  if (session.mode === "first" && !session.reachedEnd && !session.paused && !fingerDown && now >= manualUntil) {
-    const end = scroll.scrollHeight - scroll.clientHeight;
-    const statisticsStart = Math.min($("credits-results").offsetTop, end);
-    const readingStats = automaticPosition >= statisticsStart;
-    const speed = readingStats ? scroll.clientHeight / CONFIG.credits.STATS_VIEWPORT_MS : statisticsStart / CONFIG.credits.SCROLL_MS;
-    automaticPosition = Math.min(readingStats ? end : statisticsStart, automaticPosition + delta * speed);
-    move(automaticPosition);
-    if (automaticPosition >= end) {
-      session.reachedEnd = true;
-      updateButtons(session);
-    }
+  if (time >= duration() || (!silent && creditsTrack.ended)) {
+    showResults();
+    return;
   }
+  move(interpolate(time, 0, 1));
+  update();
   if (now - lastSaved >= CONFIG.credits.SAVE_INTERVAL_MS) {
     remember();
     lastSaved = now;
@@ -127,28 +181,112 @@ function animate(now) {
   frame = requestAnimationFrame(animate);
 }
 
-function display() {
-  const session = state.global.credits;
-  previousFocus = document.activeElement;
-  $("credits-player").textContent = personalization.name ?? "Вы";
-  renderStats();
-  updateButtons(session);
-  panel.hidden = false;
-  for (const sibling of panel.parentElement.children) if (sibling !== panel) sibling.inert = true;
-  restorePosition(session);
-  manualUntil = 0;
+function showAudioError() {
+  $("credits-audio-status").textContent = "Не удалось запустить звук. Выберите MP3 или продолжите без музыки.";
+  $("credits-audio-status").hidden = false;
+  $("credits-enable-audio").hidden = true;
+  $("credits-pick-audio").hidden = false;
+  $("credits-silent").hidden = false;
+  $("credits-audio-fallback").hidden = false;
+}
+
+function offerAudioActivation() {
+  $("credits-audio-status").textContent = "Нажмите «Включить звук», чтобы слушать музыку.";
+  $("credits-audio-status").hidden = false;
+  $("credits-enable-audio").hidden = false;
+  $("credits-pick-audio").hidden = true;
+  $("credits-silent").hidden = true;
+  $("credits-audio-fallback").hidden = false;
+}
+
+function start({ restart = false, autoplay = false } = {}) {
+  if (running) pause();
+  // A scroll gesture can have moved the viewport before its scroll event arrives.
+  readManualPosition();
+  const token = ++generation;
+  if (restart || atResults()) time = 0;
+  move(interpolate(time, 0, 1));
+  $("credits-audio-status").hidden = true;
+  $("credits-audio-fallback").hidden = true;
   lastFrame = undefined;
   lastSaved = performance.now();
+  function begin() {
+    if (token !== generation) return;
+    running = true;
+    update();
+    frame = requestAnimationFrame(animate);
+  }
+  if (silent) {
+    if (autoplayBlocked) offerAudioActivation();
+    begin();
+    return;
+  }
+  try {
+    const playback = playCreditsAudio(time);
+    if (playback === false) {
+      silent = true;
+      begin();
+    } else {
+      Promise.resolve(playback).then(begin, error => {
+        if (token !== generation) return;
+        if (!autoplay || error?.name !== "NotAllowedError") {
+          showAudioError();
+          return;
+        }
+        silent = true;
+        autoplayBlocked = true;
+        offerAudioActivation();
+        begin();
+      });
+    }
+  } catch {
+    showAudioError();
+  }
+}
+
+export function prepareCredits() {
+  if (!imagesPrepared) {
+    imagesPrepared = true;
+    for (const image of $("credits-scroll").querySelectorAll("img")) {
+      image.loading = "eager";
+      image.decode().catch(() => { imagesPrepared = false; });
+    }
+  }
+  return prepareCreditsAudio();
+}
+
+function display() {
+  const session = state.global.credits;
+  prepareCredits();
+  previousFocus = document.activeElement;
+  renderStats();
+  panel.hidden = false;
+  for (const sibling of panel.parentElement.children) if (sibling !== panel) sibling.inert = true;
   syncMusicZone("credits");
+  rebuildTimeline();
+  const results = anchors.at(-1)[1];
+  if (session.layout === 3 && Number.isFinite(session.time)) {
+    time = session.resultsOffset != null ? duration() : Math.max(0, Math.min(duration(), session.time));
+    move(session.resultsOffset != null ? results + session.resultsOffset : interpolate(time, 0, 1));
+  } else {
+    const section = scroll.children[session.block] ?? scroll.children[0];
+    move(session.mode === "replay" || session.reachedEnd ? results : section.offsetTop + section.offsetHeight * (session.fraction ?? 0));
+    time = interpolate(scroll.scrollTop, 1, 0);
+  }
+  update();
   scroll.focus({ preventScroll: true });
-  frame = requestAnimationFrame(animate);
+  if (session.autoplay) {
+    delete session.autoplay;
+    save();
+    start({ autoplay: true });
+  }
 }
 
 export function openCredits(replay) {
-  const block = replay ? 3 : 0;
   state.global.credits = {
-    mode: replay ? "replay" : "first", block, fraction: 0, elapsed: 0,
-    paused: !replay && matchMedia("(prefers-reduced-motion: reduce)").matches,
+    layout: 3, mode: replay ? "replay" : "first", time: 0,
+    resultsOffset: replay ? 0 : null,
+    autoplay: !replay,
   };
   save();
   if (panel) display();
@@ -161,25 +299,58 @@ export function resumeCredits() {
 export function initCredits() {
   panel = $("credits");
   scroll = $("credits-scroll");
-  const manual = () => { manualUntil = performance.now() + CONFIG.credits.MANUAL_PAUSE_MS; };
-  scroll.addEventListener("scroll", () => {
-    if (scroll.scrollTop === expectedScroll) return;
-    automaticPosition = scroll.scrollTop;
-    manual();
-  }, { passive: true });
-  scroll.addEventListener("touchstart", () => { fingerDown = true; manual(); }, { passive: true });
-  for (const event of ["touchend", "touchcancel"]) {
-    scroll.addEventListener(event, () => { fingerDown = false; manual(); }, { passive: true });
+  captions = scroll.querySelectorAll(".credit");
+  portalCredit = scroll.querySelector(".credit.portal");
+  function resize() {
+    if (panel.hidden) return;
+    readManualPosition();
+    const previousDuration = anchors.at(-1)[0];
+    const previousEnd = anchors.at(-1)[1];
+    const resultsOffset = time >= previousDuration ? Math.max(0, scroll.scrollTop - previousEnd) : null;
+    rebuildTimeline();
+    if (!running) time *= duration() / previousDuration;
+    move(resultsOffset === null ? interpolate(time, 0, 1) : anchors.at(-1)[1] + resultsOffset);
+    update();
   }
-  scroll.addEventListener("wheel", manual, { passive: true });
-  $("credits-pause").addEventListener("click", () => {
-    const session = state.global.credits;
-    session.paused = !session.paused;
-    manualUntil = 0;
-    updateButtons(session);
-    remember();
+  const manual = () => { if (running) pause(); };
+  scroll.addEventListener("scroll", () => {
+    if (readManualPosition()) pause(true);
+  }, { passive: true });
+  for (const event of ["pointerdown", "wheel", "touchstart"]) scroll.addEventListener(event, manual, { passive: true });
+  scroll.addEventListener("keydown", event => {
+    if (["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "].includes(event.key)) manual();
+  });
+  $("credits-pause").addEventListener("click", () => running ? pause() : start());
+  $("credits-restart").addEventListener("click", () => start({ restart: true }));
+  $("credits-skip").addEventListener("click", showResults);
+  $("credits-silent").addEventListener("click", () => { silent = true; start(); });
+  $("credits-enable-audio").addEventListener("click", () => {
+    pause();
+    silent = false;
+    autoplayBlocked = false;
+    start();
+  });
+  $("credits-pick-audio").addEventListener("click", () => $("credits-audio-file").click());
+  $("credits-audio-file").addEventListener("change", event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    pause();
+    if (sourceUrl) URL.revokeObjectURL(sourceUrl);
+    sourceUrl = URL.createObjectURL(file);
+    creditsTrack.src = sourceUrl;
+    silent = false;
+    autoplayBlocked = false;
+    $("credits-audio-status").textContent = "MP3 выбран. Нажмите «Начать» или «Продолжить».";
+    $("credits-audio-status").hidden = false;
+    $("credits-audio-fallback").hidden = true;
+  });
+  creditsTrack.addEventListener?.("loadedmetadata", resize);
+  creditsTrack.addEventListener?.("ended", () => { if (running && !silent) showResults(); });
+  creditsTrack.addEventListener?.("error", () => {
+    if (!panel.hidden && !silent) { pause(); showAudioError(); }
   });
   $("credits-exit").addEventListener("click", () => {
+    pause();
     const first = state.global.credits.mode === "first";
     delete state.global.credits.mode;
     if (first) {
@@ -187,9 +358,16 @@ export function initCredits() {
       state.events.thirdAfterCredits = { cursor: 0, nextAt: Date.now() + 2000 };
     }
     save();
-    cancelAnimationFrame(frame);
     panel.hidden = true;
-    fingerDown = false;
+    if (sourceUrl) {
+      URL.revokeObjectURL(sourceUrl);
+      sourceUrl = undefined;
+      restoreCreditsAudio();
+    }
+    silent = false;
+    autoplayBlocked = false;
+    $("credits-audio-status").hidden = true;
+    $("credits-audio-fallback").hidden = true;
     for (const sibling of panel.parentElement.children) if (sibling !== panel) sibling.inert = false;
     renderScreen();
     (first ? $("chat-log") : previousFocus)?.focus({ preventScroll: true });
@@ -199,16 +377,8 @@ export function initCredits() {
     openCredits(true);
     previousFocus = $("achievement-paper");
   });
-  globalThis.addEventListener?.("pagehide", remember);
-  globalThis.addEventListener?.("resize", () => {
-    if (!panel.hidden) restorePosition(state.global.credits);
-  });
-  document.addEventListener("visibilitychange", () => {
-    if (panel.hidden) return;
-    cancelAnimationFrame(frame);
-    lastFrame = undefined;
-    panel.classList.toggle("credits-background", document.hidden);
-    if (document.hidden) remember();
-    else frame = requestAnimationFrame(animate);
-  });
+  const pauseIfOpen = () => { if (!panel.hidden) pause(); };
+  globalThis.addEventListener?.("pagehide", pauseIfOpen);
+  globalThis.addEventListener?.("resize", resize);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) pauseIfOpen(); });
 }
