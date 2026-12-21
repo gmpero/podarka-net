@@ -326,6 +326,22 @@ export function resumeCredits() {
   if (state.global.credits?.mode && panel.hidden) display();
 }
 
+// Во время инерционной прокрутки браузер может поглотить click,
+// даже если палец опустился на кнопку и поднялся над ней.
+function bindPlaybackButton(id, action) {
+  const button = $(id);
+  button.addEventListener("click", () => {
+    if (!menu.hidden) action();
+  });
+  button.addEventListener("touchend", event => {
+    if (menu.hidden || event.touches.length || event.changedTouches.length !== 1) return;
+    const touch = event.changedTouches[0];
+    if (document.elementFromPoint(touch.clientX, touch.clientY) !== button) return;
+    event.preventDefault();
+    action();
+  }, { passive: false });
+}
+
 export function initCredits() {
   panel = $("credits");
   menu = $("credits-menu");
@@ -346,7 +362,13 @@ export function initCredits() {
   }
   const manual = () => { if (menu.hidden) pause(); };
   scroll.addEventListener("scroll", () => {
-    if (!panel.hidden && readManualPosition()) pause(true);
+    if (panel.hidden) return;
+    // Последний кадр инерции не должен отменять только что запущенный показ.
+    if (menu.hidden) {
+      if (scroll.scrollTop !== expectedScroll) scroll.scrollTop = expectedScroll;
+      return;
+    }
+    if (readManualPosition()) pause(true);
   }, { passive: true });
   for (const event of ["pointerdown", "wheel", "touchstart"]) scroll.addEventListener(event, manual, { passive: true });
   scroll.addEventListener("keydown", event => {
@@ -355,8 +377,8 @@ export function initCredits() {
       if (!event.repeat) menu.hidden ? pause() : start();
     } else if (["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End"].includes(event.key)) manual();
   });
-  $("credits-pause").addEventListener("click", () => running ? pause() : start());
-  $("credits-restart").addEventListener("click", () => start({ restart: true }));
+  bindPlaybackButton("credits-pause", () => start());
+  bindPlaybackButton("credits-restart", () => start({ restart: true }));
   $("credits-skip").addEventListener("click", showResults);
   $("credits-silent").addEventListener("click", () => { silent = true; start(); });
   $("credits-enable-audio").addEventListener("click", () => {
