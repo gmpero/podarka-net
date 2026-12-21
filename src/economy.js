@@ -2,11 +2,31 @@ import { CONFIG } from "../game.config.js";
 import { state } from "./state.js";
 import { isVictoryActive } from "./rules.js";
 
-const stakes = [
-  { id: "min", label: String(CONFIG.economy.MIN_STAKE), amount: () => CONFIG.economy.MIN_STAKE },
-  { id: "mid", label: String(CONFIG.economy.MID_STAKE), amount: () => CONFIG.economy.MID_STAKE },
-  { id: "all", label: "Всё", amount: () => state.balance }
-];
+export function selectedStake(owner) {
+  const { MIN_STAKE: min, STAKE_STEP: step } = CONFIG.economy;
+  const limit = Math.max(min, min + Math.floor((state.balance - min) / step) * step);
+  const preferred = Number.isSafeInteger(owner.stakeAmount) ? owner.stakeAmount : min;
+  const regular = Math.min(limit, min + Math.floor((Math.max(min, preferred) - min) / step) * step);
+  const all = owner.stake === "all" && state.balance >= min;
+  return { id: all ? "all" : regular === min ? "min" : "mid", amount: all ? state.balance : regular, regular, limit };
+}
+
+export function changeStake(owner, action) {
+  const { MIN_STAKE: min, STAKE_STEP: step } = CONFIG.economy;
+  const { id, amount, regular, limit } = selectedStake(owner);
+  if (!canPlay(amount)) return false;
+  if (action === "all") {
+    owner.stake = id === "all" ? (regular === min ? "min" : "mid") : "all";
+    if (id !== "all") owner.stakeAmount = regular;
+    return true;
+  }
+  if (action !== 1 && action !== -1) return false;
+  const next = min + (Math.ceil((amount - min) / step) + action) * step;
+  if (next < min || next > limit) return false;
+  owner.stakeAmount = next;
+  owner.stake = next === min ? "min" : "mid";
+  return true;
+}
 
 function minimumCost(id) {
   if (id === "boxes") return CONFIG.boxes.BOX_COST;
@@ -22,7 +42,10 @@ function canPlay(cost) {
 function debit(cost) {
   if (!canPlay(cost)) return false;
   if (state.balance === cost) forfeitBalance();
-  else state.balance -= cost;
+  else {
+    state.balance -= cost;
+    if (state.balance < CONFIG.economy.MIN_STAKE) state.support.requestedAtZero = false;
+  }
   state.global.playStatistics.spent += cost;
   return true;
 }
@@ -59,4 +82,4 @@ function forfeitBalance() {
   state.balance = 0;
 }
 
-export { forfeitBalance, stakes, minimumCost, canPlay, debit, credit, winPayout };
+export { forfeitBalance, minimumCost, canPlay, debit, credit, winPayout };

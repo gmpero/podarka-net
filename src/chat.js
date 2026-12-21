@@ -290,7 +290,7 @@ function supportRequest() {
     }
     return null;
   }
-  if (state.balance !== 0 || state.support.requestedAtZero) return null;
+  if (state.support.requestedAtZero) return null;
   const coins = state.recoverySupport || state.recoveryCards.length >= CONFIG.cards.LIMIT ? CONFIG.cards.RECOVERY_COINS : CONFIG.economy.SUPPORT_COINS;
   const grant = SUPPORT_GRANTS[state.recoveryReplies % SUPPORT_GRANTS.length];
   const botReply = grant + (/[.!?]$/.test(grant) ? " " : ". ") + `Начислено ${coins} монет.`;

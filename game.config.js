@@ -30,8 +30,8 @@ export const CONFIG = {
   },
   // Ставки и суммы в монетах, положительный множитель.
   economy: {
-    MIN_STAKE: 2,
-    MID_STAKE: 10,
+    MIN_STAKE: 100,
+    STAKE_STEP: 100,
     WIN_MULTIPLIER: 1.5,
     SUPPORT_COINS: 1000,
     LEVEL_SUPPORT_COINS: 3000,
@@ -79,7 +79,7 @@ export const CONFIG = {
   // Вероятности от 0 до 1, длительность в мс, смещение в секторах.
   wheel: {
     SPIN_DURATION_MS: 5000,
-    WIN_CHANCE_MIN: 0.4,
+    WIN_CHANCE_MIN: 0.35,
     BONUS_CHANCE_MIN: 0.05,
     WIN_CHANCE_MID: 0.3,
     WIN_CHANCE_ALL: 0.05,
@@ -93,7 +93,7 @@ export const CONFIG = {
   },
   // Вероятности от 0 до 1, длительности этапов в мс.
   slot: {
-    SLOT_WIN_CHANCE_MIN: 0.2,
+    SLOT_WIN_CHANCE_MIN: 0.3,
     WIN_CHANCE_MID: 0.3,
     WIN_CHANCE_ALL: 0.05,
     // Пороги повреждений и завершённых прокрутов.

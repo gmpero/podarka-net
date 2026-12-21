@@ -22,7 +22,7 @@ export function validateConfig(config) {
     storage: "STORAGE_KEY SOUND_KEY FORMAT_VERSION",
     archive: "UNPACK_MS ZOOM_MS",
     captcha: "CAPTCHA_SEEDS CAPTCHA_MIN_LENGTH CAPTCHA_MAX_LENGTH CAPTCHA_DIGIT_SUM",
-    economy: "START_BALANCE MIN_STAKE MID_STAKE WIN_MULTIPLIER LEVEL_SUPPORT_COINS SUPPORT_COINS MAX_BALANCE",
+    economy: "START_BALANCE MIN_STAKE STAKE_STEP WIN_MULTIPLIER LEVEL_SUPPORT_COINS SUPPORT_COINS MAX_BALANCE",
     cycles: "VIP_AFTER_NUMBERS JACKPOT_INTERVAL WIN_CHANCE INITIAL_CLASSIC_CHANCE VARIANT_SWITCH_CHANCE",
     vip: "WHEEL_WIN_CHANCE BOX_RISK_CHANCE SCRATCH_WIN_CHANCE",
     cards: "WELCOME_COUNT CARD_PIN CARD_COINS LIMIT SPAWN_ON_LOW_BALANCE COINS PIN_RANGE RECOVERY_COINS FLIP_MS PULSE_MS",
@@ -58,7 +58,7 @@ export function validateConfig(config) {
   }
 
   const { storage, archive, captcha, economy, cards, progression, wheel, slot, boxes, scratch, loader, cache, audio } = config;
-  requireValue(integer(economy.MAX_BALANCE) && economy.START_BALANCE <= economy.MAX_BALANCE && economy.MID_STAKE <= economy.MAX_BALANCE, "economy.MAX_BALANCE");
+  requireValue(integer(economy.MAX_BALANCE) && economy.START_BALANCE <= economy.MAX_BALANCE && economy.MIN_STAKE <= economy.MAX_BALANCE, "economy.MAX_BALANCE");
   requireValue(integer(config.cycles.VIP_AFTER_NUMBERS) && config.cycles.VIP_AFTER_NUMBERS < 1000 &&
     range(config.cycles.JACKPOT_INTERVAL), "cycles");
   requireValue(unit(scratch.GOLD_CHANCE) && unit(scratch.STRIPS_CHANCE) &&
@@ -81,7 +81,7 @@ export function validateConfig(config) {
   requireValue(Array.isArray(captcha.CAPTCHA_SEEDS) && captcha.CAPTCHA_SEEDS.length &&
     captcha.CAPTCHA_SEEDS.every(seed => typeof seed === "string" && seed.length && [...seed].length < captcha.CAPTCHA_MAX_LENGTH &&
       (seed.match(/\d/g) ?? []).reduce((sum, digit) => sum + Number(digit), 0) <= captcha.CAPTCHA_DIGIT_SUM), "captcha.CAPTCHA_SEEDS");
-  requireValue(integer(economy.START_BALANCE, 0) && integer(economy.MIN_STAKE) && integer(economy.MID_STAKE, economy.MIN_STAKE) &&
+  requireValue(integer(economy.START_BALANCE, 0) && integer(economy.MIN_STAKE) && integer(economy.STAKE_STEP) &&
     integer(economy.LEVEL_SUPPORT_COINS) && integer(economy.SUPPORT_COINS) && Number.isFinite(economy.WIN_MULTIPLIER) && economy.WIN_MULTIPLIER > 0, "economy");
   requireValue(cards.WELCOME_COUNT === 0 || cards.WELCOME_COUNT === 1, "cards.WELCOME_COUNT");
   requireValue(typeof cards.SPAWN_ON_LOW_BALANCE === "boolean", "cards.SPAWN_ON_LOW_BALANCE");

@@ -142,6 +142,10 @@ function restoreLocal(raw) {
   saved.items = restoreItems(saved.items);
   if (!Array.isArray(saved.support.messages)) saved.support.messages = [];
   saved.support.messages = saved.support.messages.filter(isRecord);
+  // Старые сохранения снимали блокировку помощи только при нулевом балансе.
+  if (!saved.support.pending && saved.balance > 0 && saved.balance < CONFIG.economy.MIN_STAKE) {
+    saved.support.requestedAtZero = false;
+  }
   saved.incoming = saved.incoming.filter(entry => isRecord(entry) && typeof entry.text === "string");
   saved.recoveryCards = saved.recoveryCards.filter(isRecord);
   for (const key of ["balance", "spinCount", "recoveryReplies", "unread", "cycle"]) {

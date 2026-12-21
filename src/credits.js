@@ -7,7 +7,7 @@ import { creditsTrack, playCreditsAudio, prepareCreditsAudio, restoreCreditsAudi
 import { renderScreen } from "./navigation-hooks.js";
 
 const { REFERENCE_SECONDS: referenceDuration, CUES: cueTimes, PORTAL_END_SECONDS, OUTRO_SECONDS } = CONFIG.credits;
-let panel, scroll, previousFocus, frame, lastFrame, lastSaved, expectedScroll;
+let panel, scroll, menu, previousFocus, frame, lastFrame, lastSaved, expectedScroll;
 let film, anchors, timeline, portalCredit, viewportHeight, visibleTop;
 let captions = [];
 let running = false;
@@ -172,6 +172,7 @@ function pause(keepScrollPosition = false) {
   else move(timeline.position(time));
   cancelAnimationFrame(frame);
   creditsTrack.pause();
+  menu.hidden = false;
   update();
   remember();
 }
@@ -206,6 +207,7 @@ function animate(now) {
 }
 
 function showAudioError() {
+  menu.hidden = false;
   $("credits-audio-status").textContent = "Не удалось запустить звук. Выберите MP3 или продолжите без музыки.";
   $("credits-audio-status").hidden = false;
   $("credits-enable-audio").hidden = true;
@@ -228,6 +230,8 @@ function start({ restart = false, autoplay = false } = {}) {
   // A scroll gesture can have moved the viewport before its scroll event arrives.
   readManualPosition();
   const token = ++generation;
+  menu.hidden = true;
+  scroll.focus({ preventScroll: true });
   if (restart || atResults()) time = 0;
   move(timeline.position(time));
   $("credits-audio-status").hidden = true;
@@ -285,6 +289,7 @@ function display() {
   prepareCredits();
   previousFocus = document.activeElement;
   renderStats();
+  menu.hidden = Boolean(session.autoplay);
   panel.hidden = false;
   for (const sibling of panel.parentElement.children) if (sibling !== panel) sibling.inert = true;
   syncMusicZone("credits");
@@ -323,6 +328,7 @@ export function resumeCredits() {
 
 export function initCredits() {
   panel = $("credits");
+  menu = $("credits-menu");
   scroll = $("credits-scroll");
   film = $("credits-film");
   portalCredit = scroll.querySelector(".credit.portal");
@@ -338,13 +344,16 @@ export function initCredits() {
     move(resultsOffset === null ? timeline.position(time) : anchors.at(-1)[1] + resultsOffset);
     update();
   }
-  const manual = () => { if (running) pause(); };
+  const manual = () => { if (menu.hidden) pause(); };
   scroll.addEventListener("scroll", () => {
     if (!panel.hidden && readManualPosition()) pause(true);
   }, { passive: true });
   for (const event of ["pointerdown", "wheel", "touchstart"]) scroll.addEventListener(event, manual, { passive: true });
   scroll.addEventListener("keydown", event => {
-    if (["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "].includes(event.key)) manual();
+    if (event.key === " ") {
+      event.preventDefault();
+      if (!event.repeat) menu.hidden ? pause() : start();
+    } else if (["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End"].includes(event.key)) manual();
   });
   $("credits-pause").addEventListener("click", () => running ? pause() : start());
   $("credits-restart").addEventListener("click", () => start({ restart: true }));

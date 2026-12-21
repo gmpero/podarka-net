@@ -6,18 +6,17 @@ import { recordEvent } from "../achievements.js";
 import { WHEEL_TEXT } from "../content/games.js";
 import { CONFIG } from "../../game.config.js";
 import { CONTENT, wheelJackpotHints } from "../content.js";
-import { $, button } from "../dom.js";
+import { $ } from "../dom.js";
 import { pick } from "../random.js";
 import { renderScreen } from "../navigation-hooks.js";
 import { fullTurn, sectorAngle, normalize, positionFor, startPosition } from "../wheel-geometry.js";
 import { state, save } from "../state.js";
 import { wheelOutcome, isPrizeAttempt } from "../rules.js";
-import { stakes, canPlay, credit, creditGameWin, debit, winPayout } from "../economy.js";
+import { selectedStake, canPlay, credit, creditGameWin, debit, winPayout } from "../economy.js";
 import { recordRoundStatistics } from "../play-statistics.js";
 import { specialResultLine, takeNearMiss } from "../progression.js";
 import { playWheelSound, stopGameSound, wheelSound } from "../audio.js";
-import { renderAttempts, renderRoundNavigation, symbolIcon } from "../game-ui.js";
-import { itemIcon } from "../item-ui.js";
+import { renderStakeControls, renderAttempts, renderRoundNavigation, symbolIcon } from "../game-ui.js";
 import { hasItem } from "../items.js";
 import { celebrateJackpot } from "../victory.js";
 import { LEVEL_WHEEL } from "../content/level-wheel.js";
@@ -31,26 +30,15 @@ let spinTimeout;
 
 function renderWheel() {
   renderCompassWheel();
-  const stage = $("wheel-stage");
-  stage.querySelector("img.context-item")?.remove();
-  const compass = isVip(state) ? null : itemIcon("compass", "wheel");
-  if (compass) stage.append(compass);
   renderRoundNavigation();
   const running = state.pendingSpin !== null;
-  const selected = stakes.find((option) => option.id === state.stake);
   $("balance").textContent = state.balance;
   renderAttempts($("attempts"), "wheel", state.pendingSpin?.number ?? state.spinCount);
   renderSupportShortcut();
-  for (const [index, element] of [...$("stakes").children].entries()) {
-    const option = stakes[index];
-    element.setAttribute("aria-pressed", String(option.id === state.stake));
-    element.disabled = running || !canPlay(option.amount());
-  }
-  $("spin").disabled = running || compassDragging() || !canPlay(selected.amount());
   const spinLabels = CONTENT.SPIN_BUTTON_LABELS;
   const label = state.jackpotDone ? CONTENT.POST_JACKPOT_SPIN_LABEL : spinLabels[state.spinCount % spinLabels.length];
-  $("spin").textContent = running ? WHEEL_TEXT.SPINNING : `${label} · ${selected.amount()} монет`;
-  const reaction = isCompassWheel() && compassReaction();
+  renderStakeControls($("stakes"), state, $("spin"), amount => running ? WHEEL_TEXT.SPINNING : `${label} · ${amount} монет`, compassDragging(), state.pendingSpin);
+  const reaction = compassReaction();
   const resultText = running ? WHEEL_TEXT.STOPPING
     : reaction || (state.result?.text ?? (!state.cardActivated ? WHEEL_TEXT.NO_CARD : WHEEL_TEXT.CHOOSE));
   if ($("result").textContent !== resultText) $("result").textContent = resultText;
@@ -73,8 +61,8 @@ function resultText(outcome, stakeId, amount, attempt) {
 
 function spin() {
   if (state.pendingSpin || compassDragging()) return;
-  const option = stakes.find((item) => item.id === state.stake);
-  const amount = option.amount();
+  const option = selectedStake(state);
+  const { amount } = option;
   if (!canPlay(amount)) return;
 
   const number = state.spinCount + 1;
@@ -214,6 +202,11 @@ function resumeSpin() {
 function initWheel() {
   $("spin").addEventListener("click", spin);
   initCompassWheel(renderWheel);
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(() => {
+      if (state.activeTab === "wheel" && $("spin").clientWidth) renderWheel();
+    }).observe($("spin"));
+  }
   const disk = $("disk");
   CONFIG.wheel.WHEEL_SECTORS.forEach((kind, index) => {
     const radians = index * sectorAngle * Math.PI / 180;
@@ -224,11 +217,6 @@ function initWheel() {
     icon.style.top = `${50 - 31 * Math.cos(radians)}%`;
     disk.append(icon);
   });
-  $("stakes").replaceChildren(...stakes.map((option) => button(option.label, "button green", () => {
-    state.stake = option.id;
-    save();
-    renderWheel();
-  })));
 }
 
 function cancelWheel() {

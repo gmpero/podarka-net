@@ -1,6 +1,6 @@
 import { CONFIG } from "./settings.js";
 import { activeRoundGame } from "./rules.js";
-import { unlockItem } from "./items.js";
+import { syncOwnedItems, unlockItem } from "./items.js";
 import { GAME_IDS } from "./content.js";
 import { newPlayStatistics, restorePlayStatistics } from "./play-statistics.js";
 
@@ -66,6 +66,7 @@ export function totals(progress) {
 }
 
 export function syncProgress(progress) {
+  syncOwnedItems(progress);
   const { current } = progress.global;
   if (current === 2 && progress.spinCount >= CONFIG.wheel.COMPASS_UNLOCK_SPINS) unlockItem(progress, "compass");
   progress.global.highestBalance = highestLevelBalance(progress);

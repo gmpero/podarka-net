@@ -34,7 +34,10 @@ export function armoredNearMiss(attempt) {
 }
 
 function available(round) {
-  return isArmoredSlot(state) && state.activeTab === "slot" && hasItem(state, "timeMachine") &&
+  const defense = state.slot.adDefense;
+  if (!isArmoredSlot(state) && (defense?.active || defense?.installed)) return false;
+  if (isArmoredSlot(state) && state.slot.armored?.nextAt != null) return false;
+  return state.activeTab === "slot" && hasItem(state, "timeMachine") &&
     !(isFreePlay(state) && ["real", "jackpot"].includes(round?.outcome)) &&
     round?.symbols?.length === 3 && !round.rewindUsed && !round.rewind && !state.items.pending && !activeRoundGame(state);
 }
@@ -82,7 +85,7 @@ function settleRewind(round) {
     renderScreen();
     return;
   }
-  const previous = round.paid ?? (["win", "real"].includes(round.outcome) ? winPayout(round.amount, round.outcome) : 0);
+  const previous = round.paid ?? round.statisticsPaid ?? (["win", "real"].includes(round.outcome) ? winPayout(round.amount, round.outcome) : 0);
   round.symbols[index] = symbol;
   const matching = round.symbols.every(value => value === symbol);
   const jackpot = matching && symbol === "jackpot";
@@ -120,7 +123,7 @@ export function cancelRewind() {
 export function resumeRewind() {
   cancelRewind();
   const round = state.slot.round;
-  if (!isArmoredSlot(state) || !round?.rewind) return;
+  if (!round?.rewind) return;
   const remaining = round.rewind.endAt - Date.now();
   if (remaining <= 0) settleRewind(round);
   else rewindTimer = setTimeout(() => {
@@ -129,7 +132,7 @@ export function resumeRewind() {
 }
 
 export function timeMachineControl(round) {
-  if (!isArmoredSlot(state) || !hasItem(state, "timeMachine")) return null;
+  if (!hasItem(state, "timeMachine")) return null;
   const item = ITEMS.timeMachine;
   const control = button("", "context-item time-machine-control", () => {
     if (state.slot.round === round) toggleTimeMachine();
@@ -145,10 +148,10 @@ export function timeMachineControl(round) {
 }
 
 export function timeMachineLine(round, introPending) {
-  if (!isArmoredSlot(state) || !hasItem(state, "timeMachine") || introPending) return "";
+  if (!hasItem(state, "timeMachine") || introPending) return "";
   if (round?.rewind) return round.rewind.first ? "Валера: " + TIME_MACHINE_LINES.first : TIME_MACHINE_LINES.rewinding;
   if (round?.rewindSelecting) return TIME_MACHINE_LINES.select;
-  if (isFreePlay(state) || isVip(state) || !$("startup-loader").hidden || round?.endAt) return "";
+  if (!isArmoredSlot(state) || isFreePlay(state) || isVip(state) || !$("startup-loader").hidden || round?.endAt) return "";
   if (!state.slot.timeMachineGreeted) {
     state.slot.timeMachineGreeted = true;
     greetingState = state.slot;

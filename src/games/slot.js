@@ -10,11 +10,11 @@ import { pick } from "../random.js";
 import { renderScreen, refreshChallenge } from "../navigation-hooks.js";
 import { state, save } from "../state.js";
 import { isArmoredSlot, slotOutcome } from "../rules.js";
-import { stakes, canPlay, debit, forfeitBalance } from "../economy.js";
+import { selectedStake, debit, forfeitBalance } from "../economy.js";
 import { challengeResultLine, takeNearMiss } from "../progression.js";
 import { playSlotSound, stopGameSound, slotSound, playEffect } from "../audio.js";
 import { victoryActive } from "../victory.js";
-import { symbolIcon } from "../game-ui.js";
+import { renderStakeControls, symbolIcon } from "../game-ui.js";
 import { WARNING, DEFENSE_ACTIVE } from "../content/valera-ads.js";
 import { showValeraAds, clearValeraAds } from "../valera-ads.js";
 import { startScratchEvents } from "../scratch-events.js";
@@ -48,15 +48,15 @@ function renderSlot(play, round) {
   const destroyed = !isFreePlay(state) && hits >= CONFIG.slot.DAMAGE_HITS[2];
   const defense = armored ? null : state.slot.adDefense;
   const locked = Boolean(defense?.active);
-  const spinLocked = locked || Boolean(defense?.installed) ||
-    (armored && (armoredIntroPending() || round?.rewindSelecting || round?.rewind));
+  const rewindLocked = Boolean(round?.rewindSelecting || round?.rewind);
+  const spinLocked = locked || Boolean(defense?.installed) || (armored && armoredIntroPending()) || rewindLocked;
   const damage = CONFIG.slot.DAMAGE_HITS.filter(limit => hits >= limit).length;
   cabinet.dataset.damage = String(damage);
   if (armored) {
     cabinet.classList.add("armored");
     if (armor.impact) cabinet.classList.add("armored-impact");
   }
-  if (state.hammer.held && !round?.endAt && !destroyed && !locked && !(armored && spinLocked)) {
+  if (state.hammer.held && !round?.endAt && !destroyed && !locked && !rewindLocked && !(armored && spinLocked)) {
     cabinet.setAttribute("role", "button");
     cabinet.setAttribute("aria-label", "Ударить Валеру");
     cabinet.tabIndex = 0;
@@ -79,23 +79,11 @@ function renderSlot(play, round) {
   reels.className = `slot-reels${round?.endAt ? " spinning" : ""}`;
   const initialSymbols = ["carrot", "banana", "red-bauble"];
   const symbols = round?.endAt ? initialSymbols : round?.symbols ?? initialSymbols;
-  reels.append(...symbols.map((symbol, index) => armored ? renderTimeMachineReel(round, symbol, index) : symbolIcon(symbol)));
+  reels.append(...symbols.map((symbol, index) => renderTimeMachineReel(round, symbol, index)));
   const options = document.createElement("div");
-  options.className = "stakes";
-  options.append(...stakes.map(option => {
-    const stakeButton = button(option.label, "button green", () => {
-      if (spinLocked) return;
-      state.slot.stake = option.id;
-      save();
-      refreshChallenge("slot");
-    });
-    stakeButton.setAttribute("aria-pressed", String(state.slot.stake === option.id));
-    stakeButton.disabled = spinLocked || destroyed || Boolean(round?.endAt) || !canPlay(option.amount());
-    return stakeButton;
-  }));
-  const selected = stakes.find(option => option.id === state.slot.stake);
-  const spinButton = button(round?.endAt ? SLOT_TEXT.SPINNING : SLOT_TEXT.SPIN(selected.amount()), "button gold", spinSlot);
-  spinButton.disabled = spinLocked || destroyed || Boolean(round?.endAt) || !canPlay(selected.amount());
+  const spinButton = button("", "button gold", spinSlot);
+  renderStakeControls(options, state.slot, spinButton, amount => round?.endAt ? SLOT_TEXT.SPINNING : SLOT_TEXT.SPIN(amount),
+    spinLocked || destroyed, round?.endAt ? round : null);
   cabinet.append(cabinetSprite);
   if (armor.impact) {
     const sparks = document.createElement("span");
@@ -176,10 +164,11 @@ function spinSlot() {
   const vip = isVip(state);
   const defense = armored ? null : state.slot.adDefense;
   if (defense?.active || defense?.installed || (!cycle && !armored && currentStrikes() >= CONFIG.slot.DAMAGE_HITS[2]) ||
-      (armored && ((!cycle && !vip && !state.slot.armored) || armoredIntroPending() || state.slot.round?.rewind || state.slot.round?.rewindSelecting)) ||
+      (armored && ((!cycle && !vip && !state.slot.armored) || armoredIntroPending())) ||
+      state.slot.round?.rewind || state.slot.round?.rewindSelecting ||
       state.slot.round?.endAt) return;
-  const option = stakes.find(stake => stake.id === state.slot.stake);
-  const amount = option.amount();
+  const option = selectedStake(state.slot);
+  const { amount } = option;
   if (!debit(amount)) return;
   if (useNextVersion(state, "slot")) armored = isArmoredSlot(state);
   hitLine = "";
@@ -235,7 +224,7 @@ function resumeChallengeAnimation() {
     const paid = settleResult("slot", round.outcome, round.amount);
     round.statisticsPaid = paid;
     round.result = "Валера: " + challengeResultLine("slot", round.outcome, state.slot.attempts, paid);
-    if (isArmoredSlot(state)) round.paid = paid;
+    round.paid = paid;
     finishCycleRound(state, "slot", state.slot.attempts, round.outcome);
     recordEvent("attempt", "slot");
     offerRecoveryCard("slot");
@@ -250,8 +239,8 @@ function stopReelRendering() {
 
 function strikeSlot() {
   if (state.activeTab !== "slot" || !state.hammer.held || state.slot.round?.endAt || state.pendingSpin || victoryActive()) return;
+  if (state.slot.round?.rewind || state.slot.round?.rewindSelecting) return;
   if (isArmoredSlot(state)) {
-    if (state.slot.round?.rewind || state.slot.round?.rewindSelecting) return;
     strikeArmoredValera();
     return;
   }

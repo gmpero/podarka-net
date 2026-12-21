@@ -69,6 +69,7 @@ function markReaction(id) {
 function changeWidth(next) {
   const previous = width;
   width = clampWheelWidth(next, minimumWidth());
+  if (width === previous) return;
   if (isVip(state)) state.vipSectorWidth = width;
   if (width > previous) markReaction("compassExpanded");
   if (width >= 180) markReaction("compassHalf");
@@ -93,7 +94,9 @@ export function renderCompassWheel() {
   disk.dataset.compassWheel = String(level2);
   face.hidden = !level2;
   handle.hidden = !level2 || !hasItem(state, "compass") || Boolean(state.pendingSpin);
-  reset.hidden = !isVip(state) || !hasItem(state, "compass");
+  reset.hidden = !hasItem(state, "compass");
+  reset.title = level2 ? LEVEL_WHEEL.resetLabel : LEVEL_WHEEL.fixedLabel;
+  reset.setAttribute("aria-label", reset.title);
   reset.disabled = Boolean(gesture || activeRoundGame(state));
   if (!level2) return;
   const visibleWidth = state.pendingSpin?.sectorWidth ?? width;
@@ -132,15 +135,21 @@ export function initCompassWheel(render) {
   const stage = $("wheel-stage");
   const canAdjust = () => isCompassWheel() && state.activeTab === "wheel" && hasItem(state, "compass") && !activeRoundGame(state);
   $("vip-compass-reset").addEventListener("click", () => {
-    if (!isVip(state) || gesture || !canAdjust()) return;
+    if (gesture || state.activeTab !== "wheel" || !hasItem(state, "compass") || activeRoundGame(state)) return;
     syncVisit();
-    const minimum = minimumWidth();
-    if (width === minimum) return;
-    const previous = state.vipSectorWidth;
-    state.vipSectorWidth = minimum;
-    if (!save()) {
-      state.vipSectorWidth = previous;
+    if (!isCompassWheel()) {
+      reaction = reaction === LEVEL_WHEEL.fixed ? "" : LEVEL_WHEEL.fixed;
+      render();
       return;
+    }
+    const minimum = minimumWidth();
+    if (isVip(state) && width !== minimum) {
+      const previous = state.vipSectorWidth;
+      state.vipSectorWidth = minimum;
+      if (!save()) {
+        state.vipSectorWidth = previous;
+        return;
+      }
     }
     width = minimum;
     clearCompassReaction();

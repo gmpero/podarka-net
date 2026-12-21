@@ -387,8 +387,84 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
 }
 .result[data-outcome="jackpot"] { color: #ffe27d; }
 .result[data-outcome="win"], .result[data-outcome="bonus"] { color: #d6ffa5; }
-.stakes button { flex: 1; min-height: 38px; font-size: 1.03rem; }
-.stakes button[aria-pressed="false"] { --edge: #8659a0; border-color: #fff0df; background: #f4dccb; color: #412454; text-shadow: none; }
+.stake-picker {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr) 46px clamp(64px, 21vw, 84px);
+  gap: clamp(4px, 1.7vw, 7px);
+  padding: 6px 6px 9px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.stake-picker .button {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 14px;
+  line-height: 1;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.stake-picker .button.green, #challenge[data-game="slot"] .stake-picker .button.green { font-size: 25px; }
+.stake-picker output {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: #291142;
+  border-radius: 13px;
+  box-shadow: inset 0 3px 4px #18052d;
+  color: #fff4bb;
+  font-size: clamp(14px, 4.65vw, 21px);
+  font-weight: 900;
+}
+.stake-picker output::before {
+  content: "";
+  width: 21px;
+  height: 21px;
+  background: url(assets/images/games/icon-win.png) center/contain no-repeat;
+}
+.stake-picker .stake-all {
+  --edge: #45167b;
+  background: linear-gradient(#ac76ff, #7130cf);
+  border-color: #e8cdff;
+  color: white;
+  text-shadow: 0 2px #461879;
+  font-size: 18px;
+}
+.stake-picker .stake-all[aria-pressed="true"] {
+  background: linear-gradient(#883af2, #5016a3);
+  color: #ffeb87;
+  border-color: #ffe568;
+  outline: 2px solid #ffbd36;
+  outline-offset: -1px;
+  box-shadow: inset 0 2px 6px #350d73, 0 0 10px #ffcd52;
+}
+.stake-picker .stake-all:focus-visible { outline: 3px solid white; outline-offset: 2px; }
+.wheel-layout, #challenge[data-game="slot"] #challenge-play { grid-template-columns: minmax(0, 1fr); }
+/* Оставляем место для ставки и запуска между шапкой и навигацией. */
+.wheel-screen, #challenge[data-game="slot"] { container-type: size; }
+.wheel-layout .wheel-stage, #challenge .slot-stage {
+  width: min(100%, 421px, max(155px, calc(100cqh - var(--controls-height))));
+}
+.wheel-layout { --controls-height: 253px; }
+#challenge[data-game="slot"] { --controls-height: 237px; }
+.wheel-layout:has(#wheel-help:not([hidden])) { --controls-height: 310px; }
+#challenge[data-game="slot"]:has(#challenge-help:not([hidden])) { --controls-height: 294px; }
+@container (height < 480px) {
+  .wheel-layout, #challenge[data-game="slot"] .challenge-panel, #challenge[data-game="slot"] #challenge-play { gap: 5px; }
+  .wheel-layout { --controls-height: 225px; }
+  #challenge[data-game="slot"] .challenge-panel { --controls-height: 225px; }
+  #challenge[data-game="slot"]:has(#challenge-help:not([hidden])) .challenge-panel { --controls-height: 279px; }
+  .wheel-layout #result { min-height: 44px; height: 44px; }
+}
+.stake-spin { white-space: nowrap; min-width: 0; padding-inline: 5px; }
+@media (max-width: 379px) {
+  .stake-picker { grid-template-columns: 44px minmax(0, 1fr) 44px 60px; padding-inline: 4px; }
+  .stake-picker output::before { width: 16px; height: 16px; }
+  #spin, #challenge[data-game="slot"] #challenge-play .stake-spin { font-size: clamp(13px, 5vw, 17px); }
+}
+@media (max-width: 319px) { .stake-picker output::before { display: none; } }
 .spin { width: 100%; }
 .victory {
   position: absolute;
@@ -1049,7 +1125,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
   font-size: .9rem;
 }
 #challenge:is([data-game="slot"], [data-game="boxes"], [data-game="scratch"]) .button { font-size: 1.2rem; }
-#challenge:is([data-game="slot"], [data-game="boxes"], [data-game="scratch"]) .stakes .button { font-size: 1.03rem; }
+#challenge:is([data-game="boxes"], [data-game="scratch"]) .stakes .button { font-size: 1.03rem; }
 .slot-stage, .box-stage, .scratch-stage {
   display: grid;
   place-items: center;
@@ -1252,6 +1328,13 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
   gap: 8px;
 }
 .level-scratch-actions .button { min-width: 0; min-height: 44px; }
+.level-scratch-actions:has(#claim-scratch:not([hidden])) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#challenge[data-game="scratch"] .level-scratch-actions:has(#claim-scratch:not([hidden])) .button {
+  padding: 5px;
+  font-size: clamp(.85rem, 3.7vw, 1rem);
+  line-height: 1.15;
+}
+#open-second-strip { grid-column: 1 / -1; }
 .level-scratch-actions .green { border-color: #dbffa8; --control-focus-color: #dbffa8; }
 .scratch-grid[data-finished="true"] .scratch-cell:disabled { opacity: 1; }
 .scratch-cell.scratch-burst::after {
@@ -1935,6 +2018,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
   inset: 0;
   z-index: 1000;
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   justify-items: center;
   background: #10131d;
   color: #f7f0df;
@@ -1943,6 +2027,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
 .game > #credits[hidden] { display: none; }
 #credits-scroll {
   position: relative;
+  height: 100%;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;

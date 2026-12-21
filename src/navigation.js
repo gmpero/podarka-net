@@ -206,7 +206,7 @@ function renderChallenge(id) {
   const play = $("challenge-play");
   const result = $("challenge-result");
   const round = state[id].round;
-  result.dataset.outcome = (round?.mode === "level2" || round?.mode === "expanded") && id === "scratch" ? round.settledOutcome ?? "" :
+  result.dataset.outcome = id === "scratch" ? round?.settledOutcome ?? (round?.result ? round.outcome : "") :
     round?.endAt ? "" : round?.outcome ?? "";
   let previousResult = round?.result ?? "";
   if (id === "slot") {

@@ -1,4 +1,5 @@
 import { CONFIG } from "../settings.js";
+import { LEVEL_SCRATCH } from "../content/level-scratch.js";
 import { EXPANDED_SCRATCH } from "../content/expanded-scratch.js";
 import { isVip } from "../game-variants.js";
 import { finishCycleRound } from "../cycle-rules.js";
@@ -37,6 +38,12 @@ function finishExpandedCard(round, outcome, text) {
   stopScratchSound();
   setScratching(false);
   refreshChallenge("scratch");
+}
+
+export function discardExpandedCard(round) {
+  if (round !== state.scratch.round || round?.mode !== "expanded" || round.result) return false;
+  finishExpandedCard(round, "lose", LEVEL_SCRATCH.discarded);
+  return true;
 }
 
 export function claimExpandedCard(round) {
