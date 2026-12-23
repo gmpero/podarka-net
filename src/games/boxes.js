@@ -10,7 +10,7 @@ import { pick, randomInt } from "../random.js";
 import { refreshChallenge, renderScreen } from "../navigation-hooks.js";
 import { state, save } from "../state.js";
 import { activeRoundGame, isPrizeAttempt, postPrizeWin, realJackpot } from "../rules.js";
-import { isFreePlay, isVip, usesLevelTwo } from "../game-variants.js";
+import { isFreePlay, isVip, usesLevelTwo, vipLossChance } from "../game-variants.js";
 import { cycleOutcome, finishCycleRound, useNextVersion } from "../cycle-rules.js";
 import { canPlay, credit, debit, winPayout } from "../economy.js";
 import { recordRoundStatistics } from "../play-statistics.js";
@@ -50,14 +50,14 @@ function startBoxRound() {
     const attempt = state.boxes.attempts + 1;
     const vip = isVip(state);
     const planned = vip ? null : cycleOutcome(state, "boxes", attempt);
-    const prizes = vip ? vipBoxPrizes() : planned === "jackpot" || planned === "real" ? Array(3).fill(planned)
+    const prizes = vip ? vipBoxPrizes(Math.random, vipLossChance(state)) : planned === "jackpot" || planned === "real" ? Array(3).fill(planned)
       : [planned, ...Array.from({ length: 2 }, () => Math.random() < CONFIG.cycles.WIN_CHANCE ? "win" : "lose")];
     if (!vip) {
       const offset = randomInt([0, 2]);
       prizes.push(...prizes.splice(0, offset));
     }
     state.boxes.round = level2
-      ? shuffledBoxRound(prizes, amount, attempt, !vip && attempt >= CONFIG.boxes.MULTI_FROM, now, reducedMotion)
+      ? shuffledBoxRound(prizes, amount, attempt, !vip && attempt >= CONFIG.boxes.MULTI_FROM, now, reducedMotion, !vip)
       : { choosing: true, amount, attempt, prizes };
     state.boxes.round.expanded = true;
   } else {
@@ -75,7 +75,7 @@ function resumeBoxOpening() {
   clearTimeout(openingTimeout);
   const round = state.boxes.round;
   const now = Date.now();
-  const deadline = [round?.previewUntil, round?.shuffleUntil, round?.openingUntil]
+  const deadline = [round?.switchAt, round?.previewUntil, round?.shuffleUntil, round?.openingUntil]
     .filter(value => value > now).sort((a, b) => a - b)[0];
   if (!deadline) return;
   openingTimeout = setTimeout(() => {
@@ -120,6 +120,20 @@ function recordBoxResult(round, outcome, payout = 0) {
 function drawExpandedBox(round, index) {
   const shuffled = round.mode === "level2";
   if (shuffled ? !canOpenLevelBox(round, index) : !round.choosing || activeRoundGame(state) !== "boxes") return;
+  // A guaranteed cycle round stays locked until the second, free choice.
+  if (round.switchAt && !Object.keys(round.opened).length) {
+    round.opened[index] = round.decoy;
+    round.index = index;
+    const duration = boxOpeningDuration();
+    round.openingUntil = Date.now() + duration;
+    save();
+    playGiftSound();
+    markAnimation(duration);
+    roundToAnimate = round;
+    refreshChallenge("boxes");
+    resumeBoxOpening();
+    return;
+  }
   const first = round.choosing;
   const outcome = shuffled ? levelBoxPrize(round, index) : round.prizes[index];
   if (shuffled) round.opened[index] = outcome;
@@ -154,6 +168,12 @@ function drawLevelBox(round, index) {
   const first = round.choosing;
   const firstExtra = !first && Object.keys(round.opened).length === 1 && !state.boxes.secondOpened;
   const animationMs = boxOpeningDuration();
+  // Swap identities only on a first pick that would reveal the jackpot.
+  if (first && round.switchAt && ["jackpot", "real"].includes(levelBoxPrize(round, index))) {
+    const order = round.orders.at(-1);
+    const other = order.indexOf(0);
+    [order[index], order[other]] = [order[other], order[index]];
+  }
   const prize = levelBoxPrize(round, index);
   const priorJackpot = Object.values(round.opened).some(item => item === "jackpot" || item === "real");
   round.choosing = false;
@@ -276,7 +296,9 @@ function renderBoxes(play, round) {
     const box = button("", "gift-box", () => {
       if (!level2 || state.boxes.round === round) drawBox(index);
     });
-    const visiblePrize = level2 ? (phase === "preview" ? round.previews[index] : round.opened[index])
+    const preview = round?.switchAt && index === 0
+      ? (Date.now() < round.switchAt ? "timeMachine" : round.decoy) : round?.previews?.[index];
+    const visiblePrize = level2 ? (phase === "preview" ? preview : round.opened[index])
       : opened ? round.contents[index] : null;
     box.setAttribute("aria-label", BOXES_TEXT.LABEL(index + 1, visiblePrize ? symbolName(visiblePrize) : ""));
     const body = new Image();
@@ -307,7 +329,8 @@ function renderBoxes(play, round) {
   stage.append(boxes);
   const result = $("challenge-result");
   if (level2 && choosing) {
-    result.textContent = LEVEL_BOXES.milestones[round.attempt] ??
+    result.textContent = round.expanded && round.switchAt && Object.keys(round.opened).length
+      ? LEVEL_BOXES.freeChoice : LEVEL_BOXES.milestones[round.attempt] ??
       (phase === "preview" ? LEVEL_BOXES.preview : phase === "shuffle" ? LEVEL_BOXES.shuffle : result.textContent);
   } else if (usesLevelTwo(state, "boxes") && !round) {
     result.textContent = state.balance < CONFIG.boxes.BOX_COST ? result.textContent : LEVEL_BOXES.description;

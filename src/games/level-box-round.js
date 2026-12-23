@@ -5,8 +5,13 @@ import { pick, randomInt } from "../random.js";
 const lossSymbols = Object.keys(BOX_LOSS_ITEMS);
 const pairs = [[0, 1], [1, 2], [0, 2]];
 
-function shuffleDuration(attempt) {
+function shuffleDuration(attempt, staged) {
   const { SHUFFLE_MS, FAST_SHUFFLE_MS, FAST_SHUFFLE_ATTEMPT } = CONFIG.boxes;
+  if (staged && attempt >= CONFIG.boxes.MULTI_FROM) {
+    const steps = Math.max(1, FAST_SHUFFLE_ATTEMPT - CONFIG.boxes.MULTI_FROM);
+    const remaining = Math.max(0, FAST_SHUFFLE_ATTEMPT - attempt);
+    return Math.round(FAST_SHUFFLE_MS * (1 + remaining / steps));
+  }
   const progress = Math.min(1, (attempt - 1) / (FAST_SHUFFLE_ATTEMPT - 1));
   return Math.round(SHUFFLE_MS - (SHUFFLE_MS - FAST_SHUFFLE_MS) * progress ** 2);
 }
@@ -27,13 +32,14 @@ export function newLevelBoxRound(progress, amount, now, reducedMotion) {
   return shuffledBoxRound(previews, amount, attempt, multiple, now, reducedMotion);
 }
 
-export function vipBoxPrizes(random = Math.random) {
+export function vipBoxPrizes(random = Math.random, risk) {
+  if (risk === 1) return ["lose", "lose", "lose"];
   const prizes = ["real", "real", "real"];
-  if (random() < CONFIG.vip.BOX_RISK_CHANCE) prizes[Math.floor(random() * prizes.length)] = "lose";
+  if (random() < (risk === undefined ? CONFIG.vip.BOX_RISK_CHANCE : risk * prizes.length)) prizes[Math.floor(random() * prizes.length)] = "lose";
   return prizes;
 }
 
-export function shuffledBoxRound(previews, amount, attempt, multiple, now, reducedMotion) {
+export function shuffledBoxRound(previews, amount, attempt, multiple, now, reducedMotion, staged = true) {
   const orders = [[0, 1, 2]];
   const swaps = randomInt([2, 3]);
   for (let i = 0; i < swaps; i++) {
@@ -42,11 +48,13 @@ export function shuffledBoxRound(previews, amount, attempt, multiple, now, reduc
     [order[left], order[right]] = [order[right], order[left]];
     orders.push(order);
   }
+  const trick = staged && previews.some(item => item === "jackpot" || item === "real");
   const previewUntil = now + CONFIG.boxes.SHOW_CONTENTS_MS;
   return {
     mode: "level2", attempt, amount, multiple, choosing: true,
     previews, orders, opened: {},
-    previewUntil, shuffleUntil: previewUntil + (reducedMotion ? 0 : shuffleDuration(attempt)),
+    ...(trick ? { switchAt: now + CONFIG.boxes.SHOW_CONTENTS_MS / 2, decoy: pick(lossSymbols) } : {}),
+    previewUntil, shuffleUntil: previewUntil + (reducedMotion ? 0 : shuffleDuration(attempt, staged)),
   };
 }
 

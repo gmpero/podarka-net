@@ -1,4 +1,5 @@
 import { CONFIG } from "../game.config.js";
+import { balanceLimit } from "./levels.js";
 import { state } from "./state.js";
 import { isVictoryActive } from "./rules.js";
 
@@ -54,7 +55,7 @@ const validCoins = amount => Number.isSafeInteger(amount) && amount >= 0;
 
 function credit(coins) {
   if (!validCoins(coins)) return 0;
-  const added = Math.max(0, Math.min(coins, CONFIG.economy.MAX_BALANCE - state.balance));
+  const added = Math.max(0, Math.min(coins, balanceLimit(state.global.current) - state.balance));
   state.balance += added;
   return added;
 }

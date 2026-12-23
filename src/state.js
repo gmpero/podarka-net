@@ -5,7 +5,7 @@ import { FINAL_PASSWORD_LINE, LEVEL_STORY, SECOND_LEVEL_STORY_REVISION } from ".
 import { VIP_CHAT } from "./content/vip.js";
 import { pick, randomInt } from "./random.js";
 import { startPosition } from "./wheel-geometry.js";
-import { isRecord, createGlobal, restoreGlobal, syncProgress, localSnapshot, canSwitch, levelAttempts, archiveAvailable } from "./levels.js";
+import { balanceLimit, isRecord, createGlobal, restoreGlobal, syncProgress, localSnapshot, canSwitch, levelAttempts, archiveAvailable } from "./levels.js";
 import { readProgress, storeProgress, acceptProgress } from "./storage.js";
 import { startScratchEvents } from "./scratch-events.js";
 import { restoreItems } from "./items.js";
@@ -90,7 +90,7 @@ function prepareLevel(local, level, previousBalance) {
     currentScreen: "cabinet",
     captchaDone: true,
     agreement: { ...local.agreement, accepted: true },
-    balance: Math.min(CONFIG.economy.MAX_BALANCE, previousBalance + CONFIG.levels[level - 1].openingCoins),
+    balance: Math.min(balanceLimit(level), previousBalance + CONFIG.levels[level - 1].openingCoins),
     cardActivated: true,
     welcomeCardCount: 0,
     events: { ...local.events, playIntro: true },
@@ -127,7 +127,7 @@ function prepareExpansionItems(local) {
   delete local.scratch.special;
 }
 
-function restoreLocal(raw) {
+function restoreLocal(raw, level) {
   const saved = localSnapshot(raw);
   const defaults = newLocal();
   for (const [key, fallback] of Object.entries(defaults)) {
@@ -151,7 +151,7 @@ function restoreLocal(raw) {
   for (const key of ["balance", "spinCount", "recoveryReplies", "unread", "cycle"]) {
     if (!Number.isSafeInteger(saved[key]) || saved[key] < 0) saved[key] = defaults[key];
   }
-  saved.balance = Math.min(saved.balance, CONFIG.economy.MAX_BALANCE);
+  saved.balance = Math.min(saved.balance, balanceLimit(level));
   for (const game of [saved.slot, saved.boxes, saved.scratch]) {
     if (!Number.isSafeInteger(game.attempts) || game.attempts < 0) game.attempts = 0;
     if (!isRecord(game.round)) game.round = null;
@@ -213,6 +213,9 @@ function restoreLocal(raw) {
       next.name = "admin";
     }
   });
+  if (level === 4 && (!Number.isSafeInteger(saved.events.vipEligible) || saved.events.vipEligible < 0)) {
+    saved.events.vipEligible = 0;
+  }
   return saved;
 }
 
@@ -245,11 +248,11 @@ function load() {
     const saved = readProgress();
     if (!isRecord(saved) || saved.formatVersion !== CONFIG.storage.FORMAT_VERSION) return newGame();
     const global = restoreGlobal(saved.global);
-    for (const id of Object.keys(global.snapshots)) global.snapshots[id] = restoreLocal(global.snapshots[id]);
+    for (const id of Object.keys(global.snapshots)) global.snapshots[id] = restoreLocal(global.snapshots[id], Number(id));
     const progress = {
       formatVersion: CONFIG.storage.FORMAT_VERSION, global,
       achievements: isRecord(saved.achievements) ? saved.achievements : {},
-      ...restoreLocal(saved)
+      ...restoreLocal(saved, global.current)
     };
     for (const id of global.unlocked) {
       const local = id === global.current ? progress : global.snapshots[id];

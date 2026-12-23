@@ -1,4 +1,4 @@
-import { recordEvent } from "./achievements.js";
+import { cardProgress, recordEvent } from "./achievements.js";
 import { CARDS_TEXT } from "./content/cards.js";
 import { CONFIG } from "../game.config.js";
 import { GAME_IDS, RECOVERY_CARD_COLORS } from "./content.js";
@@ -86,6 +86,8 @@ function renderCard() {
   $("card-hint").textContent = flipped
     ? CARDS_TEXT.PIN_HINT
     : CARDS_TEXT.FLIP_HINT;
+  const progress = cardProgress();
+  if (progress) $("card-hint").textContent += " Активировано " + progress.redeemed + " из " + progress.needed + ". Осталось " + progress.remaining + ".";
   card.setAttribute("aria-label", flipped
     ? `PIN ${pin}. Показать лицевую сторону`
     : "Бонусная карта клуба. Показать PIN на обороте");

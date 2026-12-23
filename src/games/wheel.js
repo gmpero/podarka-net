@@ -21,7 +21,7 @@ import { hasItem } from "../items.js";
 import { celebrateJackpot } from "../victory.js";
 import { LEVEL_WHEEL } from "../content/level-wheel.js";
 import { LEVEL_WHEEL_MIN, levelWheelLanding } from "../level-wheel-geometry.js";
-import { isFreePlay, isVip } from "../game-variants.js";
+import { isFreePlay, isVip, vipLossChance } from "../game-variants.js";
 import { cycleOutcome, finishCycleRound } from "../cycle-rules.js";
 import { clearCompassReaction, compassDragging, compassReaction, compassWheelWidth, initCompassWheel, isCompassWheel, leaveCompassWheel, renderCompassWheel } from "./wheel-compass.js";
 
@@ -73,7 +73,9 @@ function spin() {
     const sectorWidth = compassWheelWidth();
     const compass = hasItem(state, "compass");
     const guaranteed = planned === "real" || planned === "jackpot";
-    const landing = levelWheelLanding(sectorWidth, compass, Math.random, guaranteed || undefined);
+    const risk = vip && sectorWidth < fullTurn ? vipLossChance(state) : undefined;
+    const forcedWin = risk === undefined ? guaranteed || undefined : Math.random() < 1 - risk;
+    const landing = levelWheelLanding(sectorWidth, compass, Math.random, forcedWin);
     const outcome = landing.won ? (vip || "wheel" in state.digits ? "real" : "jackpot") : "lose";
     const text = cycle || vip ? resultText(outcome, option.id, amount, number) : outcome === "jackpot" ? LEVEL_WHEEL.jackpot
       : outcome === "real" ? LEVEL_WHEEL.repeat

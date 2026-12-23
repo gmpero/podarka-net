@@ -37,6 +37,7 @@ export const CONFIG = {
     LEVEL_SUPPORT_COINS: 3000,
     START_BALANCE: 0,
     MAX_BALANCE: 100000,
+    LATE_MAX_BALANCE: 999999,
   },
   cycles: {
     VIP_AFTER_NUMBERS: 3,
@@ -48,6 +49,7 @@ export const CONFIG = {
   vip: {
     WHEEL_WIN_CHANCE: 0.99,
     BOX_RISK_CHANCE: 0.03,
+    LOSS_STEPS: [[1, 0.01], [101, 0.02], [201, 0.03], [300, 1]],
     SCRATCH_WIN_CHANCE: 0.99,
   },
   // Номиналы, лимит карт, диапазон PIN и длительность анимаций в мс.
@@ -58,7 +60,7 @@ export const CONFIG = {
     CARD_COINS: 3000,
     LIMIT: 5,
     SPAWN_ON_LOW_BALANCE: true,
-    COINS: [100,1000],
+    COINS: [800,1500],
     PIN_RANGE: [1000,9999],
     RECOVERY_COINS: 1000,
     FLIP_MS: 240,
@@ -127,7 +129,7 @@ export const CONFIG = {
     ACTIVATE_HIT: 7,
     MAX_WINDOWS: 8,
     WINDOWS_PER_CLOSE: 2,
-    CHAT_HINT_CLOSES: 30,
+    CHAT_HINT_CLOSES: 10,
     SOUND_INTERVAL_MS: 350,
     SOUND_VOLUME: 0.32,
   },
@@ -160,7 +162,8 @@ export const CONFIG = {
     LICENSE_ATTEMPTS: [30, 40],
     CHECK_ATTEMPTS: [[5, 10], [15, 20], [25, 30]],
     EVENT_PRIORITY: ["jackpot", "check", "license"],
-    SCRATCH_WIN_CHANCE: 0.33,
+    SCRATCH_WIN_CHANCE: 0.40,
+    LEVEL2_WIN_CHANCE: 0.33,
     FALSE_BEFORE: 3,
     FALSE_AFTER: 6,
     // Показываем символы в начале фактического порядка стирания.
@@ -214,7 +217,7 @@ export const CONFIG = {
     ACTIVE_TICK_MS: 1000,
   },
   // Пороги достижений и время уведомления.
-  achievements: { SUPPORT_GRANTS: 6, GAME_ATTEMPTS: 100, ARMORED_HITS: 100, BALANCE_TARGET: 100000, TOAST_MS: 4000 },
+  achievements: { SUPPORT_GRANTS: 3, GAME_ATTEMPTS: 75, SLOT_SPINS: 150, ARMORED_HITS: 100, BALANCE_TARGET: 100000, TOAST_MS: 4000 },
   // Громкость от 0 до 1. Длительность записи в секундах.
   audio: {
     EFFECTS_VOLUME: 1,

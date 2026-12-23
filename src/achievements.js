@@ -4,6 +4,7 @@ import { $ } from "./dom.js";
 import { state, save } from "./state.js";
 import { highestLevelBalance, totals, archiveAvailable } from "./levels.js";
 import { isVip } from "./game-variants.js";
+import { fullTurn } from "./wheel-geometry.js";
 import { VIP_STREAK_LINES } from "./content/vip.js";
 import { isVictoryActive } from "./rules.js";
 import { playEffect } from "./audio.js";
@@ -29,12 +30,13 @@ function unlock(id) {
 
 export function recordVipOutcome(game, outcome) {
   if (!isVip(state) || state.achievements.vipLoss) return;
+  if (game !== "boxes" && game !== "wheel") return;
+  if (game === "wheel" && state.pendingSpin?.sectorWidth === fullTurn) return;
+  const streak = state.events.vipEligible = (state.events.vipEligible ?? 0) + 1;
   if (outcome === "lose") {
-    state.events.vipStreak = 0;
-    if (game === "wheel" || game === "boxes") unlock("vipLoss");
-    return;
+    unlock("vipLoss");
+    if (streak !== CONFIG.vip.LOSS_STEPS.at(-1)[0]) return;
   }
-  const streak = state.events.vipStreak = (state.events.vipStreak ?? 0) + 1;
   const text = VIP_STREAK_LINES[streak];
   if (!text || state.events.vipStreakMessages?.[streak]) return;
   (state.events.vipStreakMessages ??= {})[streak] = true;
@@ -46,12 +48,26 @@ function expansionOpen() {
   return state.global.unlocked.includes(2);
 }
 
+export function cardProgress() {
+  const first = state.global.current === 1 ? state : state.global.snapshots[1];
+  if (!first) return null;
+  const needed = first.welcomeCardCount + (CONFIG.cards.SPAWN_ON_LOW_BALANCE ? CONFIG.cards.LIMIT : 0);
+  const redeemed = Number(Boolean(first.welcomeCardCount && first.cardActivated)) +
+    first.recoveryCards.filter(card => card.redeemed).length;
+  return { needed, redeemed, remaining: Math.max(0, needed - redeemed) };
+}
+
 function checkAccountAchievements() {
-  if (!expansionOpen()) return false;
-  const { ARMORED_HITS, BALANCE_TARGET } = CONFIG.achievements;
+  const { SUPPORT_GRANTS, GAME_ATTEMPTS, SLOT_SPINS, ARMORED_HITS, BALANCE_TARGET } = CONFIG.achievements;
+  const stats = totals(state);
+  let changed = false;
+  if (stats.support >= SUPPORT_GRANTS && unlock("support")) changed = true;
+  if (stats.slot >= SLOT_SPINS && unlock("slot")) changed = true;
+  if ([stats.wheel, stats.slot, stats.boxes, stats.scratch].every(n => n >= GAME_ATTEMPTS) && unlock("games")) changed = true;
+  if (!expansionOpen()) return changed;
   const locals = [state, ...Object.values(state.global.snapshots)];
   const earned = [
-    ["armored100", () => totals(state).armoredHits >= ARMORED_HITS],
+    ["armored100", () => stats.armoredHits >= ARMORED_HITS],
     ["bankroll", () => highestLevelBalance(state) >= BALANCE_TARGET],
     ["timeParadox", () => locals.some(local => {
       const round = local.slot.round;
@@ -65,18 +81,18 @@ function checkAccountAchievements() {
     ["scratchedBomb", () => locals.some(local => local.scratch.level2LostPrizes > 0)],
     ["finalPassword", () => state.global.finished],
   ];
-  let changed = false;
   for (const [id, eligible] of earned) {
     if (!state.achievements[id] && eligible()) {
       unlock(id);
       changed = true;
     }
   }
+  if (!state.achievements.completionist &&
+      Object.keys(ACHIEVEMENTS).every(id => id === "completionist" || state.achievements[id])) {
+    unlock("completionist");
+    changed = true;
+  }
   return changed;
-}
-
-function checkSlotAchievement(spins = totals(state).slot) {
-  if (spins >= CONFIG.slot.PRIZE_SPINS) unlock("slot");
 }
 
 export function checkScritchyAchievements() {
@@ -86,20 +102,12 @@ export function checkScritchyAchievements() {
 }
 
 export function recordEvent(event, game) {
-  const { SUPPORT_GRANTS, GAME_ATTEMPTS } = CONFIG.achievements;
   if (["jackpot", "hammer"].includes(event) || (event === "story" && state.global.current === 1) ||
       (NEW_ACHIEVEMENTS.includes(event) && expansionOpen())) unlock(event);
   if (state.global.current === 1 && (event === "card" || event === "story" ||
       (event === "attempt" && !state.achievements.cards && state.cardActivated))) {
-    const needed = state.welcomeCardCount + (CONFIG.cards.SPAWN_ON_LOW_BALANCE ? CONFIG.cards.LIMIT : 0);
-    const redeemed = Number(Boolean(state.welcomeCardCount && state.cardActivated)) + state.recoveryCards.filter(card => card.redeemed).length;
+    const { needed, redeemed } = cardProgress();
     if (redeemed >= needed) unlock("cards");
-  }
-  if (event === "support" && totals(state).support >= SUPPORT_GRANTS) unlock("support");
-  if (event === "attempt") {
-    const { wheel, slot, boxes, scratch } = totals(state);
-    if (game === "slot") checkSlotAchievement(slot);
-    if ([wheel, slot, boxes, scratch].every(count => count >= GAME_ATTEMPTS)) unlock("games");
   }
   checkAccountAchievements();
 }
@@ -141,7 +149,6 @@ export function resetAchievementUI() {
 }
 
 export function initAchievements() {
-  checkSlotAchievement();
   checkScritchyAchievements();
   if (checkAccountAchievements()) save();
   document.addEventListener("close", () => renderAchievementUI(!$("games").hidden), true);
@@ -152,6 +159,7 @@ export function initAchievements() {
     if (checkAccountAchievements()) save();
     $("credits-replay").hidden = state.global.current < 3 || !state.global.finished;
     const entries = Object.entries(ACHIEVEMENTS).filter(([id]) =>
+      id === "completionist" ? state.achievements.completionist :
       id === "vipLoss" ? state.global.unlocked.includes(4) :
         !NEW_ACHIEVEMENTS.includes(id) ||
         (expansionOpen() && ((id !== "deep" && id !== "finalPassword") || state.achievements[id])));
@@ -164,6 +172,14 @@ export function initAchievements() {
       const earned = state.achievements[id];
       title.textContent = earned ? name : ACHIEVEMENT_TEXT.LOCKED;
       detail.textContent = earned ? describe(CONFIG) : domain;
+      if (id === "cards" && !earned) {
+        const cards = cardProgress();
+        if (cards) detail.textContent = "Карты I уровня · активировано " + cards.redeemed + " из " +
+          cards.needed + " · осталось " + cards.remaining;
+      }
+      if (id === "armored100" && !earned) {
+        detail.textContent = "Удары по броне · " + totals(state).armoredHits + " из " + CONFIG.achievements.ARMORED_HITS;
+      }
       copy.append(title, detail);
       row.append(achievementIcon(earned ? icon : "assets/images/ui/achievement-question.png"), copy);
       return row;

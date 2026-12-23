@@ -1,6 +1,7 @@
 import { createTimeline, playbackTime } from "./credits-motion.js";
 import { CONFIG } from "./settings.js";
 import { $ } from "./dom.js";
+import { totals } from "./levels.js";
 import { state, save } from "./state.js";
 import { personalization } from "./personalization.js";
 import { creditsTrack, playCreditsAudio, prepareCreditsAudio, restoreCreditsAudio, syncMusicZone } from "./audio.js";
@@ -28,7 +29,7 @@ function formatPlayTime(milliseconds) {
 }
 
 function renderStats() {
-  const { activeMs, spent, wins, losses, jackpots, partial } = state.global.playStatistics;
+  const { activeMs, spent, wins, losses, jackpots, hits, partial } = state.global.playStatistics;
   const observed = (value, format = number.format) => partial && !value ? "—" : format(value);
   const groups = [
     ["Ваши показатели", [
@@ -38,6 +39,8 @@ function renderStats() {
       ["Поражения", observed(losses)],
       ["Джекпоты", observed(jackpots)],
       ["Потрачено монет", observed(spent)],
+      ["Удары по Валере", observed(hits ?? 0)],
+      ["Из них по броне", observed(totals(state).armoredHits)],
     ]],
   ];
   $("credits-statistics-note").hidden = !partial;
@@ -228,6 +231,7 @@ function offerAudioActivation() {
 function start({ restart = false, autoplay = false } = {}) {
   if (running) pause();
   // A scroll gesture can have moved the viewport before its scroll event arrives.
+  restart ||= atResults();
   readManualPosition();
   const token = ++generation;
   menu.hidden = true;
@@ -330,15 +334,21 @@ export function resumeCredits() {
 // даже если палец опустился на кнопку и поднялся над ней.
 function bindPlaybackButton(id, action) {
   const button = $(id);
-  button.addEventListener("click", () => {
-    if (!menu.hidden) action();
+  // Инерция может сменить «Сначала» на «Продолжить» до отпускания кнопки.
+  let restartOnPress = false;
+  button.addEventListener("pointerdown", () => { restartOnPress = atResults(); });
+  button.addEventListener("pointercancel", () => { restartOnPress = false; });
+  button.addEventListener("click", event => {
+    if (!menu.hidden) action(event?.detail ? restartOnPress : false);
+    restartOnPress = false;
   });
   button.addEventListener("touchend", event => {
     if (menu.hidden || event.touches.length || event.changedTouches.length !== 1) return;
     const touch = event.changedTouches[0];
     if (document.elementFromPoint(touch.clientX, touch.clientY) !== button) return;
     event.preventDefault();
-    action();
+    action(restartOnPress);
+    restartOnPress = false;
   }, { passive: false });
 }
 
@@ -377,7 +387,7 @@ export function initCredits() {
       if (!event.repeat) menu.hidden ? pause() : start();
     } else if (["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End"].includes(event.key)) manual();
   });
-  bindPlaybackButton("credits-pause", () => start());
+  bindPlaybackButton("credits-pause", restart => start({ restart }));
   bindPlaybackButton("credits-restart", () => start({ restart: true }));
   $("credits-skip").addEventListener("click", showResults);
   $("credits-silent").addEventListener("click", () => { silent = true; start(); });

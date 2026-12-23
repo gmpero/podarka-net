@@ -1136,7 +1136,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
 }
 .slot-stage {
   --cabinet-offset: 6px;
-  --hammer-top: 4%;
+
   --hammer-size: clamp(26px, 9vw, 44px);
   --time-machine-size: clamp(44px, 13cqw, 52px);
   --tools-center: 5.2%;
@@ -1559,14 +1559,13 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
   box-shadow: inset 0 0 0 1px #ffe2a137;
 }
 #achievement-list strong { display: block; font-size: .9rem; line-height: 1.15; }
-#achievement-list p { margin: 4px 0 0; color: #ead9f5; font-size: .8rem; }
+#achievement-list p { white-space: pre-line; margin: 4px 0 0; color: #ead9f5; font-size: .8rem; }
 #achievement-toast { position: absolute; z-index: 1000; inset: max(8px,env(safe-area-inset-top)) 12px auto; padding: 10px 14px; border: 1px solid #ffdc93; border-radius: 10px; background: #4a2c65; color: #fff3da; text-align: center; pointer-events: none; }
 #achievement-toast { display: flex; align-items: center; justify-content: center; gap: 8px; }
 #achievement-toast .achievement-icon { flex: none; width: 32px; height: 32px; border-radius: 7px; }
 
-.held-hammer { position: absolute; top: var(--hammer-top); right: 3%; width: var(--hammer-size); pointer-events: none; }
+.held-hammer { position: absolute; top: calc(var(--tools-center) - var(--hammer-size) / 2); right: 3%; width: var(--hammer-size); pointer-events: none; }
 .slot-stage:has(.time-machine-control) .held-hammer {
-  top: calc(var(--tools-center) - var(--hammer-size) / 2);
   inset-inline-end: calc(var(--tools-right) + var(--time-machine-size) + 14px - (100cqw - 100%) / 2);
 }
 .slot-cabinet[role="button"] { cursor: pointer; }

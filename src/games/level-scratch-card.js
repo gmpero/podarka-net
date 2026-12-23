@@ -14,7 +14,7 @@ export function newLevelScratchCard(progress, attempt, random = Math.random) {
   const roll = random();
   const repeatChance = hasDigit ? config.LEVEL2_REPEAT_CHANCE : 0;
   const outcome = compass ? "compass" : story ? "jackpot"
-    : roll < repeatChance ? "real" : roll < repeatChance + config.SCRATCH_WIN_CHANCE ? "win" : "lose";
+    : roll < repeatChance ? "real" : roll < repeatChance + config.LEVEL2_WIN_CHANCE ? "win" : "lose";
   const matchSymbol = outcome === "win" ? pick(ordinarySymbols, random)
     : outcome === "compass" ? "compass" : outcome === "jackpot" || outcome === "real" ? "jackpot" : null;
   const symbols = matchSymbol ? Array(config.MATCHES).fill(matchSymbol) : [];

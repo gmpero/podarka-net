@@ -49,6 +49,10 @@ export function levelAttempts(local) {
   };
 }
 
+export function balanceLimit(level) {
+  return level >= 3 ? CONFIG.economy.LATE_MAX_BALANCE : CONFIG.economy.MAX_BALANCE;
+}
+
 export function highestLevelBalance(progress) {
   return Math.max(count(progress.global.highestBalance), count(progress.balance),
     ...Object.values(progress.global.snapshots).map(local => count(local.balance)));
