@@ -24,7 +24,9 @@ async function loadImage(request) {
   const cache = await caches.open(cacheName).catch(() => null);
   const saved = await cache?.match(request).catch(() => null);
   if (saved) return saved;
-  const response = await fetch(request, { cache: "reload" });
+  // HTML and CSS can fetch an image before clients.claim(). Revalidate
+  // that HTTP entry so unchanged bytes are reused even after a version bump.
+  const response = await fetch(request, { cache: "no-cache" });
   if (response.ok && cache) await cache.put(request, response.clone()).catch(() => {});
   return response;
 }
