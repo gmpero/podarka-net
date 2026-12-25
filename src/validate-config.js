@@ -161,7 +161,8 @@ export function validateConfig(config) {
   requireValue(Number.isFinite(audio.SLOT_RECORDING_SECONDS) && audio.SLOT_RECORDING_SECONDS > 0, "audio.SLOT_RECORDING_SECONDS");
   const musicFile = file => typeof file === "string" && /^assets\/audio\/music\/[a-z\d_-]+\.(wav|mp3)$/.test(file);
   const musicTrack = track => musicFile(track?.file) &&
-    (track.loop === false || musicFile(track.level2File) || (unit(track.level2Rate) && track.level2Rate > 0)) &&
+    (track.level2Rate === undefined || (unit(track.level2Rate) && track.level2Rate > 0)) &&
+    (track.loop === false || musicFile(track.level2File) || track.level2Rate !== undefined) &&
     Number.isFinite(track.volume) && track.volume >= 0;
   const { ZONES, TRACKS } = config.music;
   requireValue(TRACKS?.credits?.loop === false && ZONES && Object.values(TRACKS).every(musicTrack) &&

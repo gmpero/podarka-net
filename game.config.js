@@ -266,7 +266,7 @@ export const CONFIG = {
     },
     TRACKS: {
       waiting: { file: "assets/audio/music/waiting-loop.mp3", level2File: "assets/audio/music/waiting-loop-level2.mp3", volume: 3.436 },
-      elevator: { file: "assets/audio/music/menu-elevator.mp3", level2Rate: 0.8, volume: 1 },
+      elevator: { file: "assets/audio/music/menu-elevator.mp3", level2File: "assets/audio/music/menu-elevator-level2.mp3", level2Rate: 0.8, volume: 1 },
       valera: { file: "assets/audio/music/valera-loop.mp3", level2File: "assets/audio/music/valera-loop-level2.mp3", volume: 2.512 },
       wheel: { file: "assets/audio/music/wheel-of-fortune-loop.mp3", level2File: "assets/audio/music/wheel-of-fortune-loop-level2.mp3", volume: 2.054 },
       boxes: { file: "assets/audio/music/gift-boxes-loop.mp3", level2File: "assets/audio/music/gift-boxes-loop-level2.mp3", volume: 9.106 },

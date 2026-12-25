@@ -34,6 +34,7 @@ const slotViews = new WeakMap();
 const initialSymbols = ["carrot", "banana", "red-bauble"];
 const SLOT_REEL_SYMBOLS = Object.keys(SLOT_SYMBOLS);
 const SLOT_WIN_SYMBOLS = SLOT_REEL_SYMBOLS.filter(symbol => symbol !== "bomb");
+const SLOT_NEAR_MISS_SYMBOLS = SLOT_REEL_SYMBOLS.filter(symbol => symbol !== "jackpot");
 
 function currentStrikes() {
   return state.slot.adDefense?.strikes ?? strikes;
@@ -175,20 +176,38 @@ function drawReel(view, round, index, symbol) {
   view.reelEntries[index] = entry;
 }
 
+function drawNearMissReveal(view, round, index, symbol, remaining) {
+  const duration = Math.min(CONFIG.slot.REPLACEMENT_MS, CONFIG.slot.REVEAL_MS);
+  const elapsed = CONFIG.slot.REVEAL_MS - remaining;
+  if (elapsed >= duration) {
+    drawReel(view, round, index, symbol);
+    return;
+  }
+  const strip = document.createElement("span");
+  strip.className = "near-miss-strip";
+  strip.style.setProperty("--near-miss-duration", `${duration}ms`);
+  strip.style.setProperty("--near-miss-delay", `${-elapsed}ms`);
+  strip.append(symbolIcon("jackpot"), symbolIcon(symbol));
+  view.faces[index].replaceChildren(strip);
+  view.reelEntries[index] = { node: strip, mode: round, symbol };
+}
+
 function startReelRendering(view, round) {
   stopReelRendering();
   spinningRound = round;
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const staggerNearMiss = round.nearMiss && !reducedMotion;
   const symbols = round.symbols ?? initialSymbols;
+  const nearMissIndex = round.nearMiss && !reducedMotion &&
+    symbols.filter(symbol => symbol === "jackpot").length === view.faces.length - 1
+    ? symbols.findIndex(symbol => symbol !== "jackpot")
+    : -1;
   const stopGap = Math.min(CONFIG.slot.REEL_MS, CONFIG.slot.SPIN_MS / view.faces.length);
   const stopOffsets = view.faces.map((_, index) => {
-    if (staggerNearMiss) {
-      return symbols[index] === "jackpot" ? CONFIG.slot.PREVIEW_MS : CONFIG.slot.REVEAL_MS;
-    }
+    if (nearMissIndex >= 0) return CONFIG.slot.PREVIEW_MS;
     return reducedMotion ? 0 : (view.faces.length - 1 - index) * stopGap;
   });
   const stopped = new Set();
+  let revealed = false;
   const updateReels = () => {
     if (document.hidden) return;
     const remaining = round.endAt - Date.now();
@@ -200,18 +219,17 @@ function startReelRendering(view, round) {
         drawReel(view, round, index, reducedMotion ? initialSymbols[index] : pick(SLOT_REEL_SYMBOLS));
       } else {
         stopped.add(index);
-        drawReel(view, round, index, symbols[index] ?? initialSymbols[index]);
-        if (staggerNearMiss && symbols[index] !== "jackpot" && remaining > 0) {
-          view.reelEntries[index].node.animate(
-            [{ transform: "translateY(-52%)" }, { transform: "translateY(0)" }],
-            { duration: Math.min(remaining, CONFIG.slot.REPLACEMENT_MS), easing: "ease-out" }
-          );
-        }
+        const preview = index === nearMissIndex && remaining > CONFIG.slot.REVEAL_MS;
+        if (index !== nearMissIndex || preview) drawReel(view, round, index, preview ? "jackpot" : symbols[index] ?? initialSymbols[index]);
       }
     });
+    if (!revealed && nearMissIndex >= 0 && remaining <= CONFIG.slot.REVEAL_MS) {
+      revealed = true;
+      drawNearMissReveal(view, round, nearMissIndex, symbols[nearMissIndex], remaining);
+    }
   };
   updateReels();
-  slotAnimation = setInterval(updateReels, staggerNearMiss ? CONFIG.slot.FAST_REEL_MS : CONFIG.slot.REEL_MS);
+  slotAnimation = setInterval(updateReels, nearMissIndex >= 0 ? CONFIG.slot.FAST_REEL_MS : CONFIG.slot.REEL_MS);
 }
 
 function spinSlot() {
@@ -239,7 +257,7 @@ function spinSlot() {
   const nearMiss = armored ? Boolean(armorSymbols) : takeNearMiss("slot", attempt, outcome);
   state.slot.round = {
     amount, outcome, nearMiss, endAt: Date.now() + (nearMiss ? CONFIG.slot.NEAR_MISS_MS : CONFIG.slot.SPIN_MS),
-    symbols: armorSymbols ?? (nearMiss ? ["jackpot", "jackpot", pick(SLOT_REEL_SYMBOLS)] : outcome === "lose"
+    symbols: armorSymbols ?? (nearMiss ? ["jackpot", "jackpot", pick(SLOT_NEAR_MISS_SYMBOLS)] : outcome === "lose"
       ? [pick(SLOT_REEL_SYMBOLS), pick(SLOT_REEL_SYMBOLS), pick(SLOT_REEL_SYMBOLS)]
       : Array(3).fill(outcome === "jackpot" || outcome === "real" ? "jackpot" : pick(SLOT_WIN_SYMBOLS)))
   };

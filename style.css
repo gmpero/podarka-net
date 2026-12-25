@@ -1242,6 +1242,13 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
   animation: rewind-reel var(--rewind-duration) var(--rewind-offset) cubic-bezier(.25,.7,.25,1) both;
 }
 @keyframes rewind-reel { from { transform: translateY(-100%); } to { transform: translateY(0); } }
+.near-miss-strip {
+  display: block;
+  min-height: 0;
+  height: 100%;
+  animation: near-miss-reel var(--near-miss-duration) var(--near-miss-delay) ease-out both;
+}
+@keyframes near-miss-reel { to { transform: translateY(-100%); } }
 .context-item.time-machine-control {
   display: grid;
   place-items: center;
