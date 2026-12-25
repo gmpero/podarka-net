@@ -255,7 +255,7 @@ export const CONFIG = {
     FADE_IN_START_FRACTION: 0.2,
     TRANSITION_MS: 310,
     ZONES: {
-      intro: "waiting",
+      intro: "elevator",
       chat: "elevator",
       games: "elevator",
       slot: "valera",

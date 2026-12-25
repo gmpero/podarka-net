@@ -10,6 +10,7 @@ export function createMusicPlayer(track, transition) {
   let zone = "intro";
   let level = 1;
   let current;
+  let currentKey;
   let running = false;
   let gain;
   let volume = 0;
@@ -29,16 +30,19 @@ export function createMusicPlayer(track, transition) {
     const original = TRACKS[ZONES[zone]];
     const next = original && { ...original, volume: original.volume * CONFIG.music.MASTER_VOLUME, rate: 1 };
     if (atLevel === 2 && next?.level2File && !unavailable.has(next.level2File)) {
-      return { ...next, file: next.level2File };
+      next.file = next.level2File;
+    } else if (atLevel === 2 && next?.level2Rate) {
+      next.rate = next.level2Rate;
     }
-    if (atLevel === 2 && next?.level2Rate) next.rate = next.level2Rate;
-    return next && !unavailable.has(next.file) ? next : undefined;
+    if (!next || unavailable.has(next.file)) return undefined;
+    // The intro has its own playback position even when the cabinet uses the same recording.
+    return { ...next, key: zone === "intro" ? `intro:${next.file}` : next.file };
   }
 
   function updateTempo() {
     clearTimeout(tempoTimer);
     const next = theme();
-    if (!next || next.file !== current) return;
+    if (!next || next.key !== currentKey) return;
     if (!tempoChange) {
       track.playbackRate = next.rate;
       return;
@@ -98,7 +102,7 @@ export function createMusicPlayer(track, transition) {
     pendingPlay = request;
     request.then(() => {
       const wanted = theme();
-      if (pendingPlay === request && running && wanted?.file === current && !fade?.done) fadeTo(wanted.volume, CONFIG.music.FADE_IN_MS);
+      if (pendingPlay === request && running && wanted?.key === currentKey && !fade?.done) fadeTo(wanted.volume, CONFIG.music.FADE_IN_MS);
     }, () => {}).finally(() => {
       if (pendingPlay === request) pendingPlay = undefined;
     });
@@ -106,11 +110,12 @@ export function createMusicPlayer(track, transition) {
 
   function changeTrack(next) {
     stopFade();
-    if (current && track.loop && !unavailable.has(current) && resumeAt === undefined) positions.set(current, track.currentTime);
+    if (current && track.loop && !unavailable.has(current) && resumeAt === undefined) positions.set(currentKey, track.currentTime);
     track.pause();
     pendingPlay = undefined;
     current = next?.file;
-    resumeAt = positions.get(current);
+    currentKey = next?.key;
+    resumeAt = positions.get(currentKey);
     setVolume(0);
     if (!next) {
       updateTempo();
@@ -126,7 +131,7 @@ export function createMusicPlayer(track, transition) {
   function sync() {
     if (!running || fade?.done || transitionTimer !== undefined) return;
     const next = theme();
-    if (next?.file !== current) changeTrack(next);
+    if (next?.key !== currentKey) changeTrack(next);
     else if (next) {
       updateTempo();
       if (track.paused) startPlayback();
@@ -136,7 +141,7 @@ export function createMusicPlayer(track, transition) {
 
   function switchTheme() {
     cancelTransition();
-    if (theme()?.file === current && current) {
+    if (theme()?.key === currentKey && currentKey) {
       sync();
       return;
     }
@@ -176,11 +181,11 @@ export function createMusicPlayer(track, transition) {
       zone = nextZone;
       level = nextLevel;
       const next = theme();
-      const from = timing && next && (current === next.file ? track.playbackRate : theme(timing.fromLevel)?.rate);
+      const from = timing && next && (currentKey === next.key ? track.playbackRate : theme(timing.fromLevel)?.rate);
       tempoChange = timing?.duration > 0 && Number.isFinite(from) && from !== next.rate
         ? { from, duration: timing.duration, started: performance.now() }
         : undefined;
-      if (running && previous?.file !== next?.file) switchTheme();
+      if (running && previous?.key !== next?.key) switchTheme();
       else updateTempo();
     },
     resume(volumeGain) {

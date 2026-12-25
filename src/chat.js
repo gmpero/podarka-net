@@ -22,6 +22,19 @@ let chatOwner;
 let chatRows = new Map();
 let composerSignature;
 
+function chatAtBottom(log) {
+  return log.scrollHeight - log.clientHeight - log.scrollTop < 32;
+}
+
+function resizeChatViewport() {
+  const log = $("chat-log");
+  const viewport = globalThis.visualViewport;
+  const follow = !$("chat").hidden && chatAtBottom(log);
+  const height = viewport.scale === 1 ? `${viewport.height}px` : "";
+  document.documentElement.style.setProperty("--chat-viewport-height", height);
+  if (follow) log.scrollTop = log.scrollHeight;
+}
+
 function closeChat() {
   firstUnread = undefined;
   chatOwner = undefined;
@@ -123,8 +136,8 @@ function renderChat(followNewReply = false) {
   const log = $("chat-log");
   const rows = [];
   const nextRows = new Map();
-  const previousScroll = log.scrollTop;
-  const nearBottom = log.scrollHeight - log.clientHeight - previousScroll < 32;
+  const nearBottom = chatAtBottom(log);
+  const previousLastRow = log.lastElementChild;
   let divider;
   function addRow(key, signature, create) {
     const previous = chatRows.get(key);
@@ -183,8 +196,9 @@ function renderChat(followNewReply = false) {
   const completed = $("chat-completed");
   completed.textContent = CHAT_TEXT.COMPLETE;
   completed.hidden = !state.storyComplete || state.global.current === 2;
-  if (divider && openingUnread) log.scrollTop = divider.offsetTop;
-  else if (followNewReply || !continuing || nearBottom) log.scrollTop = log.scrollHeight;
+  if (followNewReply) log.scrollTop = log.scrollHeight;
+  else if (divider && openingUnread) log.scrollTop = divider.offsetTop;
+  else if (!continuing || nearBottom || rows.at(-1) !== previousLastRow) log.scrollTop = log.scrollHeight;
 }
 
 function renderComposer({ current, waiting, canSend, request, sceneNumber, cycleNumber, number }, continuing) {
@@ -202,14 +216,14 @@ function renderComposer({ current, waiting, canSend, request, sceneNumber, cycle
     phrase.textContent = number;
   } else if (!canSend) phrase.setAttribute("aria-label", waiting ? CHAT_TEXT.WAIT : CHAT_TEXT.NO_PHRASE);
   const replyToStory = index => {
-    if (revision === composerRevision && chooseStoryReply(index) && state.activeTab === "chat") renderChat();
+    if (revision === composerRevision && chooseStoryReply(index) && state.activeTab === "chat") renderChat(true);
   };
   const send = button("➤", "button green send", () => {
     if (revision !== composerRevision) return;
     if (cycleNumber) {
       if (completeFreeCycle()) renderScreen();
     } else if (sceneNumber) {
-      if (sendStoryNumber()) renderChat();
+      if (sendStoryNumber()) renderChat(true);
     } else if (choices.length === 1) replyToStory(0);
     else submit();
   });
@@ -284,6 +298,10 @@ function finishReply() {
   state.replyAt = null;
   save();
   renderScreen();
+  if (!$("chat").hidden) {
+    const log = $("chat-log");
+    log.scrollTop = log.scrollHeight;
+  }
   scheduleReply();
 }
 
@@ -341,6 +359,10 @@ function cancelReply() {
 }
 
 function initChat() {
+  if (globalThis.visualViewport) {
+    visualViewport.addEventListener("resize", resizeChatViewport);
+    resizeChatViewport();
+  }
   initChatEvents(renderChat);
 }
 

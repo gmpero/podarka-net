@@ -157,50 +157,61 @@ function renderSlot(play, round) {
   else clearValeraAds();
   if (!round?.endAt) {
     stopReelRendering();
-    reels.classList.remove("spinning");
+    view.faces.forEach(face => face.classList.remove("spinning"));
     drawReels(view, round, round?.symbols ?? initialSymbols);
   } else if (spinningRound !== round || view !== previous) {
-    drawReels(view, round, initialSymbols);
     startReelRendering(view, round);
   }
 }
 
 function drawReels(view, round, symbols) {
-  view.faces.forEach((face, index) => {
-    const symbol = symbols[index] ?? initialSymbols[index];
-    const previous = view.reelEntries[index];
-    const entry = renderTimeMachineReel(round, symbol, index, previous);
-    if (entry.node !== previous?.node) face.replaceChildren(entry.node);
-    view.reelEntries[index] = entry;
-  });
+  view.faces.forEach((_, index) => drawReel(view, round, index, symbols[index] ?? initialSymbols[index]));
+}
+
+function drawReel(view, round, index, symbol) {
+  const previous = view.reelEntries[index];
+  const entry = renderTimeMachineReel(round, symbol, index, previous);
+  if (entry.node !== previous?.node) view.faces[index].replaceChildren(entry.node);
+  view.reelEntries[index] = entry;
 }
 
 function startReelRendering(view, round) {
   stopReelRendering();
   spinningRound = round;
-  let phase = "";
-  const animateNearMiss = round.nearMiss && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const staggerNearMiss = round.nearMiss && !reducedMotion;
+  const symbols = round.symbols ?? initialSymbols;
+  const stopGap = Math.min(CONFIG.slot.REEL_MS, CONFIG.slot.SPIN_MS / view.faces.length);
+  const stopOffsets = view.faces.map((_, index) => {
+    if (staggerNearMiss) {
+      return symbols[index] === "jackpot" ? CONFIG.slot.PREVIEW_MS : CONFIG.slot.REVEAL_MS;
+    }
+    return reducedMotion ? 0 : (view.faces.length - 1 - index) * stopGap;
+  });
+  const stopped = new Set();
   const updateReels = () => {
     if (document.hidden) return;
     const remaining = round.endAt - Date.now();
-    const nextPhase = !animateNearMiss || remaining > CONFIG.slot.PREVIEW_MS ? "spin" : remaining > CONFIG.slot.REVEAL_MS ? "almost" : "result";
-    if (nextPhase !== "spin" && phase === nextPhase) return;
-    const changedToResult = phase === "almost" && nextPhase === "result";
-    phase = nextPhase;
-    view.reels.classList.toggle("spinning", phase === "spin");
-    const symbols = phase === "spin" ? Array.from({ length: 3 }, () => pick(SLOT_REEL_SYMBOLS))
-      : phase === "almost" ? ["jackpot", "jackpot", "jackpot"] : round.symbols;
-    drawReels(view, round, symbols);
-    if (changedToResult) {
-      const changedIndex = round.symbols.findIndex(symbol => symbol !== "jackpot");
-      view.reelEntries[changedIndex]?.node.animate(
-        [{ transform: "translateY(-52%)" }, { transform: "translateY(0)" }],
-        { duration: CONFIG.slot.REPLACEMENT_MS, easing: "ease-out" }
-      );
-    }
+    view.faces.forEach((face, index) => {
+      if (stopped.has(index)) return;
+      const moving = remaining > stopOffsets[index];
+      face.classList.toggle("spinning", moving);
+      if (moving) {
+        drawReel(view, round, index, reducedMotion ? initialSymbols[index] : pick(SLOT_REEL_SYMBOLS));
+      } else {
+        stopped.add(index);
+        drawReel(view, round, index, symbols[index] ?? initialSymbols[index]);
+        if (staggerNearMiss && symbols[index] !== "jackpot" && remaining > 0) {
+          view.reelEntries[index].node.animate(
+            [{ transform: "translateY(-52%)" }, { transform: "translateY(0)" }],
+            { duration: Math.min(remaining, CONFIG.slot.REPLACEMENT_MS), easing: "ease-out" }
+          );
+        }
+      }
+    });
   };
   updateReels();
-  slotAnimation = setInterval(updateReels, animateNearMiss ? CONFIG.slot.FAST_REEL_MS : CONFIG.slot.REEL_MS);
+  slotAnimation = setInterval(updateReels, staggerNearMiss ? CONFIG.slot.FAST_REEL_MS : CONFIG.slot.REEL_MS);
 }
 
 function spinSlot() {

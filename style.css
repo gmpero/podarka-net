@@ -41,6 +41,9 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
   background: #231049;
   box-shadow: 0 0 64px #050211;
 }
+.game:has(#chat:not([hidden])) {
+  height: min(100dvh, var(--chat-viewport-height, 100dvh));
+}
 .room {
   position: absolute;
   z-index: -1;
@@ -1217,8 +1220,8 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
   padding: 12%;
   object-fit: contain;
 }
-.slot-reels.spinning img,
-.slot-reels.spinning .reel-face::before,
+.reel-face.spinning img,
+.reel-face.spinning::before,
 .reel-face:has(.rewinding-strip)::before {
   animation: rolling var(--slot-rolling-ms, .22s) ease-in-out infinite alternate;
 }
@@ -1408,8 +1411,8 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
 .scratch-flake { position: absolute; width: 4px; height: 3px; border-radius: 1px; background: #eee0f7; pointer-events: none; }
 .scratch-cell:focus-visible { outline-offset: -3px; }
 @media (prefers-reduced-motion: reduce) {
-  .slot-reels.spinning img,
-  .slot-reels.spinning .reel-face::before,
+  .reel-face.spinning img,
+  .reel-face.spinning::before,
   .reel-face:has(.rewinding-strip)::before,
   .gift-box.opening .box-lid, .gift-box.opening .box-glow, .gift-box.opening .box-prize { animation: none; }
 }
