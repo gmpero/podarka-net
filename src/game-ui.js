@@ -8,6 +8,11 @@ import { activeRoundGame } from "./rules.js";
 import { ITEMS } from "./content/items.js";
 import { isVip } from "./game-variants.js";
 
+const sharedSymbolArt = {
+  bonus: "assets/images/games/icon-bonus.png",
+  real: "assets/images/games/icon-jackpot.png",
+};
+
 function renderRoundNavigation() {
   const disabled = String(Boolean(activeRoundGame(state)));
   for (const tab of $("navigation").querySelectorAll("[data-tab]")) {
@@ -18,7 +23,7 @@ function renderRoundNavigation() {
 function symbolIcon(symbol) {
   const img = new Image();
   const prefix = BOX_LOSS_ITEMS[symbol] ? "box" : SCRATCH_ART_NAMES[symbol] ? "scratch" : SLOT_SYMBOLS[symbol] ? "slot" : "icon";
-  img.src = ITEMS[symbol]?.image ?? (symbol === "real" ? "assets/images/games/icon-jackpot.png" : "assets/images/games/" + prefix + "-" + symbol + ".png");
+  img.src = ITEMS[symbol]?.image ?? sharedSymbolArt[symbol] ?? `assets/images/games/${prefix}-${symbol}.png`;
   img.alt = symbolName(symbol);
   return img;
 }

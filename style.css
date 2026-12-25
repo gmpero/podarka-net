@@ -477,7 +477,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
   .wheel-layout { --controls-height: 225px; }
   #challenge[data-game="slot"] .challenge-panel { --controls-height: 225px; }
   #challenge[data-game="slot"]:has(#challenge-help:not([hidden])) .challenge-panel { --controls-height: 279px; }
-  .wheel-layout #result { min-height: 44px; height: 44px; }
+  .wheel-layout #result { min-height: 44px; }
 }
 .stake-spin { white-space: nowrap; min-width: 0; padding-inline: 5px; }
 @media (max-width: 379px) {
@@ -1040,8 +1040,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
 }
 .hub-topup { --edge: #190b34; color: #fff1ff; background: #503368; border-color: #bb8be6; }
 .challenge-panel .button { font-size: 1rem; }
-#challenge-play .result, .wheel-layout .result { height: 60px; min-height: 60px; overflow-y: auto; font-size: .86rem; }
-.wheel-layout #result[data-outcome="annulled"] { height: auto; }
+#challenge-play .result, .wheel-layout .result { min-height: 60px; font-size: .86rem; }
 .challenge-panel .result:empty { visibility: hidden; }
 .club-card {
   min-height: 44px;
@@ -1140,9 +1139,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
 #challenge:is([data-game="slot"], [data-game="boxes"], [data-game="scratch"]) #challenge-play { gap: 8px; }
 #challenge:is([data-game="slot"], [data-game="boxes"], [data-game="scratch"]) .result {
   display: grid;
-  height: 44px;
-  min-height: 0;
-  overflow: auto;
+  min-height: 44px;
   line-height: 1.2;
   font-size: .9rem;
 }
@@ -1523,9 +1520,9 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
 #achievement-paper {
   position: absolute;
   inset: -35px auto auto 9px;
-  z-index: 0;
+  z-index: 2;
   width: min(142px, 48%);
-  height: 58px;
+  height: 44px;
   display: grid;
   place-items: start center;
   padding: 3px 6px 0;
