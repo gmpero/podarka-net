@@ -60,7 +60,7 @@ const imageFiles = [
   "backgrounds/main-background.png", "backgrounds/captcha-background.png", "chat/avatar-bot.png", "chat/avatar-archive.png", "chat/avatar-guest.png", "ui/gmpero-hedgehog.png",
   "games/item-hammer.png", "games/slot-cracks-light.png", "games/slot-cracks-heavy.png",
   "games/wheel-base.png", "games/wheel-arrow.png", "games/slot-cabinet.png", "games/slot-cabinet-destroyed.png",
-  "games/icon-bonus.png", "games/icon-jackpot.png", "games/icon-lose.png", "games/icon-win.png",
+  "games/icon-device-prize.png", "games/icon-jackpot.png", "games/icon-lose.png", "games/icon-win.png",
   "games/box-body.png", "games/box-lid.png", "games/box-broken-bauble.png", "games/box-mandarin.png", "games/box-receipt.png",
   "games/slot-banana.png", "games/slot-bomb.png", "games/slot-carrot.png", "games/slot-green-bauble.png", "games/slot-red-bauble.png",
   "games/scratch-bell.png", "games/scratch-candy.png", "ui/achievement-question.png", "ui/achievement-card.png",

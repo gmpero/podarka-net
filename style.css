@@ -330,6 +330,25 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
 }
 .wheel-icon.jackpot { width: 21%; }
 .wheel-disk[data-compass-wheel="true"] > .legacy-wheel-icon { display: none; }
+.wheel-icon.device-prize {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  width: 20%;
+  height: 19%;
+  container-type: inline-size;
+}
+.device-prize img { width: 100%; height: 100%; object-fit: contain; }
+.device-prize span {
+  padding: .08em .35em;
+  border-radius: 999px;
+  background: #ffce54;
+  color: #431d14;
+  font-size: clamp(8px, 20cqw, 14px);
+  font-weight: 900;
+  line-height: 1.15;
+  white-space: nowrap;
+}
 .level-wheel-face {
   position: absolute;
   inset: 8.5%;
@@ -386,6 +405,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
   background: #271044e8;
 }
 .result[data-outcome="jackpot"] { color: #ffe27d; }
+.result[data-outcome="annulled"] { color: #ffb6b6; }
 .result[data-outcome="win"], .result[data-outcome="bonus"] { color: #d6ffa5; }
 .stake-picker {
   display: grid;
@@ -445,9 +465,10 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
 /* Оставляем место для ставки и запуска между шапкой и навигацией. */
 .wheel-screen, #challenge[data-game="slot"] { container-type: size; }
 .wheel-layout .wheel-stage, #challenge .slot-stage {
-  width: min(100%, 421px, max(155px, calc(100cqh - var(--controls-height))));
+  width: min(100%, 421px, max(155px, calc(100cqh - var(--controls-height) - var(--result-extra, 0px))));
 }
 .wheel-layout { --controls-height: 253px; }
+.wheel-layout:has(#result[data-outcome="annulled"]) { --result-extra: 48px; }
 #challenge[data-game="slot"] { --controls-height: 237px; }
 .wheel-layout:has(#wheel-help:not([hidden])) { --controls-height: 310px; }
 #challenge[data-game="slot"]:has(#challenge-help:not([hidden])) { --controls-height: 294px; }
@@ -1020,6 +1041,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
 .hub-topup { --edge: #190b34; color: #fff1ff; background: #503368; border-color: #bb8be6; }
 .challenge-panel .button { font-size: 1rem; }
 #challenge-play .result, .wheel-layout .result { height: 60px; min-height: 60px; overflow-y: auto; font-size: .86rem; }
+.wheel-layout #result[data-outcome="annulled"] { height: auto; }
 .challenge-panel .result:empty { visibility: hidden; }
 .club-card {
   min-height: 44px;

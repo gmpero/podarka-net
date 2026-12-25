@@ -7,7 +7,6 @@ function wheelOutcome(state, spinNumber, stakeId, random = Math.random) {
   if (realJackpot(state, random)) return "real";
   if ("wheel" in state.digits) return postPrizeWin(random) ? "win" : "lose";
   const roll = random();
-  if (stakeId === "min" && roll < CONFIG.wheel.BONUS_CHANCE_MIN) return "bonus";
   const chance = { min: CONFIG.wheel.WIN_CHANCE_MIN, mid: CONFIG.wheel.WIN_CHANCE_MID, all: CONFIG.wheel.WIN_CHANCE_ALL }[stakeId];
   return roll < chance ? "win" : "lose";
 }

@@ -81,15 +81,14 @@ export const CONFIG = {
   // Вероятности от 0 до 1, длительность в мс, смещение в секторах.
   wheel: {
     SPIN_DURATION_MS: 5000,
-    WIN_CHANCE_MIN: 0.35,
-    BONUS_CHANCE_MIN: 0.05,
+    WIN_CHANCE_MIN: 0.3,
     WIN_CHANCE_MID: 0.3,
     WIN_CHANCE_ALL: 0.05,
     BONUS_COINS: 1,
     WHEEL_TURNS: 6,
     COMPASS_UNLOCK_SPINS: 5,
     MATH_AD_SPINS: 10,
-    WHEEL_SECTORS: ["win","lose","jackpot","lose","win","lose","bonus","lose"],
+    WHEEL_SECTORS: ["win","lose","jackpot","lose","win","lose","device-prize","lose"],
     NEAR_MISS_ANGLE: 0.59,
     NEAR_MISS_OFFSET: 0.73,
   },

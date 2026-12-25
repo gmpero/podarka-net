@@ -4,7 +4,7 @@ import { CHAT_SERIES } from "./content/chat.js";
 import { FINAL_PASSWORD_LINE, LEVEL_STORY, SECOND_LEVEL_STORY_REVISION } from "./content/level-story.js";
 import { VIP_CHAT } from "./content/vip.js";
 import { pick, randomInt } from "./random.js";
-import { startPosition } from "./wheel-geometry.js";
+import { positionFor, startPosition } from "./wheel-geometry.js";
 import { balanceLimit, isRecord, createGlobal, restoreGlobal, syncProgress, localSnapshot, canSwitch, levelAttempts, archiveAvailable } from "./levels.js";
 import { readProgress, storeProgress, acceptProgress } from "./storage.js";
 import { startScratchEvents } from "./scratch-events.js";
@@ -176,6 +176,10 @@ function restoreLocal(raw, level) {
       !Number.isSafeInteger(spin.number) || spin.number <= 0 || !Number.isFinite(spin.endAt) ||
       (spin.position != null && !Number.isFinite(spin.position)) || (spin.text != null && typeof spin.text !== "string") ||
       !["win", "lose", "real", "jackpot", "bonus"].includes(spin.outcome)) saved.pendingSpin = null;
+  // Honor an old bonus payout without stopping on the new display-only sector.
+  const legacyBonusPosition = positionFor(CONFIG.wheel.WHEEL_SECTORS.indexOf("lose"));
+  if (saved.pendingSpin?.outcome === "bonus") saved.pendingSpin.position = legacyBonusPosition;
+  if (saved.result?.outcome === "bonus") saved.position = legacyBonusPosition;
   if (raw.welcomeHintUsed == null) delete saved.welcomeHintUsed;
   if (!raw.scratch?.digitPlanInitialized) saved.scratch.digitPlanInitialized = false;
   if (!saved.scratch.digitPlanInitialized) {

@@ -27,6 +27,37 @@ import { clearCompassReaction, compassDragging, compassReaction, compassWheelWid
 
 let spinAnimations = [];
 let spinTimeout;
+const devicePrizePosition = positionFor(CONFIG.wheel.WHEEL_SECTORS.indexOf("device-prize"));
+
+function wheelOdds() {
+  return JSON.stringify([
+    CONFIG.wheel.WIN_CHANCE_MIN, CONFIG.wheel.WIN_CHANCE_MID, CONFIG.wheel.WIN_CHANCE_ALL,
+    CONFIG.progression.POST_PRIZE_WIN_CHANCE, CONFIG.progression.REAL_JACKPOT_CHANCE,
+    CONFIG.cycles.WIN_CHANCE, CONFIG.vip.WHEEL_WIN_CHANCE, CONFIG.vip.LOSS_STEPS,
+  ]);
+}
+
+const initialWheelOdds = wheelOdds();
+
+function annulmentReason(round) {
+  if (wheelOdds() !== initialWheelOdds) return WHEEL_TEXT.ODDS_CHANGED;
+  if (!round) return "";
+  const position = round.position ?? state.position;
+  const onDevicePrize = normalize(position - devicePrizePosition + sectorAngle / 2) <= sectorAngle;
+  if (round.outcome === "device-prize" || (!isCompassWheel() && onDevicePrize)) {
+    return WHEEL_TEXT.DISPLAY_PRIZE;
+  }
+  return "";
+}
+
+function annulPrize(reason) {
+  state.pendingSpin = null;
+  state.result = { outcome: "annulled", text: `${WHEEL_TEXT.PRIZE_ANNULLED} ${reason}` };
+  clearCompassReaction();
+  save();
+  setWheelPosition(state.position);
+  renderWheel();
+}
 
 function renderWheel() {
   renderCompassWheel();
@@ -52,7 +83,6 @@ function resultText(outcome, stakeId, amount, attempt) {
   if (outcome === "jackpot") return pick([...lines, ...texts.JACKPOT]);
   const special = specialResultLine("wheel", attempt);
   if (outcome === "win") return `Выигрыш: +${winPayout(amount)} монет. ${special ?? pick(lines)}`;
-  if (outcome === "bonus") return `Выигрыш: +${CONFIG.wheel.BONUS_COINS} монет. ${pick(lines)}`;
   const classic = state.jackpotDone ? texts.AFTER_JACKPOT
     : stakeId === "all" ? texts.LOSE_ALL
     : [stakeId === "mid" ? texts.LOSE_MID : texts.LOSE_MIN];
@@ -64,6 +94,11 @@ function spin() {
   const option = selectedStake(state);
   const { amount } = option;
   if (!canPlay(amount)) return;
+  const reason = annulmentReason();
+  if (reason) {
+    annulPrize(reason);
+    return;
+  }
 
   const number = state.spinCount + 1;
   const cycle = isFreePlay(state);
@@ -100,6 +135,11 @@ function spin() {
 }
 
 function startSpin(round) {
+  const reason = annulmentReason(round);
+  if (reason) {
+    annulPrize(reason);
+    return;
+  }
   if (!debit(round.amount)) return;
   clearCompassReaction();
   // Store the debit, outcome and deadline together so a reload cannot reroll a stake.
@@ -117,6 +157,11 @@ function finishSpin() {
   if (!pending) return;
   clearTimeout(spinTimeout);
   stopGameSound(wheelSound);
+  const reason = annulmentReason(pending);
+  if (reason) {
+    annulPrize(reason);
+    return;
+  }
   const { amount, number, outcome } = pending;
   const position = pending.position ?? state.position;
   const text = pending.text ?? "";
@@ -172,7 +217,7 @@ function resumeSpin() {
   if (!pending) return;
   clearTimeout(spinTimeout);
   const remaining = pending.endAt - Date.now();
-  if (remaining <= 0) {
+  if (remaining <= 0 || annulmentReason(pending)) {
     finishSpin();
     return;
   }
@@ -212,8 +257,19 @@ function initWheel() {
   const disk = $("disk");
   CONFIG.wheel.WHEEL_SECTORS.forEach((kind, index) => {
     const radians = index * sectorAngle * Math.PI / 180;
-    const icon = symbolIcon(kind);
-    icon.alt = "";
+    let icon;
+    if (kind === "device-prize") {
+      icon = document.createElement("div");
+      const art = new Image();
+      art.src = "assets/images/games/icon-device-prize.png";
+      art.alt = "iPad и iPhone";
+      const label = document.createElement("span");
+      label.textContent = "−100%";
+      icon.append(art, label);
+    } else {
+      icon = symbolIcon(kind);
+      icon.alt = "";
+    }
     icon.className = `wheel-icon legacy-wheel-icon ${kind}`;
     icon.style.left = `${50 + 31 * Math.sin(radians)}%`;
     icon.style.top = `${50 - 31 * Math.cos(radians)}%`;
