@@ -8,7 +8,7 @@ import { state, save, resetProgress } from "./src/state.js";
 import { initCaptcha, bindCaptcha } from "./src/captcha.js";
 import { initCards, clearOpenCard } from "./src/cards.js";
 import { initChat, cancelReply, scheduleReply } from "./src/chat.js";
-import { initAudio, stopJackpotSound, syncMusicZone } from "./src/audio.js";
+import { beginLevelMusic, initAudio, stopJackpotSound, syncMusicZone } from "./src/audio.js";
 import { showVictory, stopVictoryDisplay, initVictory } from "./src/victory.js";
 import { renderScreen, selectTab, showGameWelcome, renderChallenge } from "./src/navigation.js";
 import { connectNavigation } from "./src/navigation-hooks.js";
@@ -127,11 +127,10 @@ initCredits();
 if (state.global.current >= 3) prepareCredits();
 initArchive(renderLevel, (level, complete, duration) => {
   if (level === 3) prepareCredits();
-  syncMusicZone("intro", level);
   showLevelLoading(level, complete, duration);
 }, () => !$("startup-loader").hidden || compassDragging() ||
   gameEffectRunning(state.activeTab) || storyIsAdvancing() || state.replyAt !== null ||
-  (state.activeTab === "slot" && armoredIntroPending()));
+  (state.activeTab === "slot" && armoredIntroPending()), beginLevelMusic);
 initCaptcha();
 syncMusicZone("intro");
 initAudio();

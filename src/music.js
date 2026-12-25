@@ -18,17 +18,35 @@ export function createMusicPlayer(track, transition) {
   let pendingPlay;
   let transitionTimer;
   let resumeAt;
+  let tempoChange;
+  let tempoTimer;
 
   track.loop = true;
   track.preload = "none";
-  function theme() {
+  track.preservesPitch = true;
+  function theme(atLevel = level) {
     const { ZONES, TRACKS } = CONFIG.music;
     const original = TRACKS[ZONES[zone]];
-    const next = original && { ...original, volume: original.volume * CONFIG.music.MASTER_VOLUME };
-    if (level === 2 && next?.level2File && !unavailable.has(next.level2File)) {
-      return { file: next.level2File, volume: next.volume };
+    const next = original && { ...original, volume: original.volume * CONFIG.music.MASTER_VOLUME, rate: 1 };
+    if (atLevel === 2 && next?.level2File && !unavailable.has(next.level2File)) {
+      return { ...next, file: next.level2File };
     }
+    if (atLevel === 2 && next?.level2Rate) next.rate = next.level2Rate;
     return next && !unavailable.has(next.file) ? next : undefined;
+  }
+
+  function updateTempo() {
+    clearTimeout(tempoTimer);
+    const next = theme();
+    if (!next || next.file !== current) return;
+    if (!tempoChange) {
+      track.playbackRate = next.rate;
+      return;
+    }
+    const fraction = Math.min(1, (performance.now() - tempoChange.started) / tempoChange.duration);
+    track.playbackRate = tempoChange.from + (next.rate - tempoChange.from) * fraction;
+    if (fraction === 1) tempoChange = undefined;
+    else if (running) tempoTimer = setTimeout(updateTempo, 16);
   }
 
   function cancelTransition() {
@@ -94,10 +112,14 @@ export function createMusicPlayer(track, transition) {
     current = next?.file;
     resumeAt = positions.get(current);
     setVolume(0);
-    if (!next) return;
+    if (!next) {
+      updateTempo();
+      return;
+    }
     track.loop = next.loop !== false;
     track.src = current;
     track.preload = "auto";
+    updateTempo();
     startPlayback();
   }
 
@@ -105,8 +127,11 @@ export function createMusicPlayer(track, transition) {
     if (!running || fade?.done || transitionTimer !== undefined) return;
     const next = theme();
     if (next?.file !== current) changeTrack(next);
-    else if (next && track.paused) startPlayback();
-    else if (next && !pendingPlay && fade?.target !== next.volume) fadeTo(next.volume, CONFIG.music.FADE_IN_MS);
+    else if (next) {
+      updateTempo();
+      if (track.paused) startPlayback();
+      else if (!pendingPlay && fade?.target !== next.volume) fadeTo(next.volume, CONFIG.music.FADE_IN_MS);
+    }
   }
 
   function switchTheme() {
@@ -145,12 +170,18 @@ export function createMusicPlayer(track, transition) {
   };
 
   return {
-    select(nextZone, nextLevel = 1) {
-      if (zone === nextZone && level === nextLevel) return;
+    select(nextZone, nextLevel = 1, timing) {
+      if (zone === nextZone && level === nextLevel && !timing) return;
       const previous = theme();
       zone = nextZone;
       level = nextLevel;
-      if (running && previous?.file !== theme()?.file) switchTheme();
+      const next = theme();
+      const from = timing && next && (current === next.file ? track.playbackRate : theme(timing.fromLevel)?.rate);
+      tempoChange = timing?.duration > 0 && Number.isFinite(from) && from !== next.rate
+        ? { from, duration: timing.duration, started: performance.now() }
+        : undefined;
+      if (running && previous?.file !== next?.file) switchTheme();
+      else updateTempo();
     },
     resume(volumeGain) {
       if (volumeGain && gain !== volumeGain) {
@@ -169,6 +200,7 @@ export function createMusicPlayer(track, transition) {
     pause() {
       running = false;
       pendingPlay = undefined;
+      clearTimeout(tempoTimer);
       cancelTransition();
       track.pause();
       setVolume(0);

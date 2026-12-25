@@ -57,7 +57,7 @@ function keyboardClosed(beforeFocus, afterBlur) {
   });
 }
 
-export function initArchive(render, showLevelLoading, headerBlocked = () => false) {
+export function initArchive(render, showLevelLoading, headerBlocked = () => false, beginLevelMusic = () => undefined) {
   const disk = $("usb-dialog"), form = $("zip-form"), code = $("zip-code");
   const picker = $("level-picker");
   let timer;
@@ -98,19 +98,26 @@ export function initArchive(render, showLevelLoading, headerBlocked = () => fals
     picker.open = false;
     const loadingDuration = extract ? CONFIG.loader.FIRST_VISIT_MS
       : disk.open ? CONFIG.loader.ARCHIVE_REVISIT_MS : 0;
+    const reducedMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const zoomDuration = reducedMotion ? 0 : CONFIG.archive.ZOOM_MS;
+    const finishMusic = beginLevelMusic(from, target, zoomDuration + loadingDuration);
+    const complete = () => {
+      finishMusic?.();
+      render();
+    };
     const enter = () => {
       if (disk.open) disk.close();
       if ($("achievement-dialog").open) $("achievement-dialog").close();
-      if (loadingDuration) showLevelLoading(target, render, loadingDuration);
-      else render();
+      if (loadingDuration) showLevelLoading(target, complete, loadingDuration);
+      else complete();
     };
-    if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    if (reducedMotion) {
       enter();
       return true;
     }
 
     transitioning = true;
-    const options = { duration: CONFIG.archive.ZOOM_MS, easing: "cubic-bezier(.36,.02,.22,1)", fill: "forwards" };
+    const options = { duration: zoomDuration, easing: "cubic-bezier(.36,.02,.22,1)", fill: "forwards" };
     let animation;
     let game;
     const forwardFromMenu = !disk.open && target > from;
@@ -133,7 +140,8 @@ export function initArchive(render, showLevelLoading, headerBlocked = () => fals
     }
     function finishTransition() {
       if (game) game.inert = false;
-      if (!forwardFromMenu) enter();
+      if (forwardFromMenu) complete();
+      else enter();
       animation.cancel();
       disk.classList.remove("archive-expanding");
       transitioning = false;

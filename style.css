@@ -2214,6 +2214,17 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
 #credits-scroll .credit .role { font: 550 clamp(10px, 2.4vw, 12px)/1.28 system-ui, sans-serif; letter-spacing: .065em; text-transform: uppercase; color: #f4e3ba; }
 #credits-scroll .credit .name { font: normal clamp(18px, 4.7vw, 25px)/1.13 Georgia, serif; }
 #credits-scroll .credit.compact .name { font-size: clamp(15px, 3.8vw, 20px); }
+#credits-scroll .credit.menu-music { text-align: left; }
+#credits-scroll .menu-music .name { white-space: nowrap; }
+#credits-scroll .credits-license-link {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: 44px;
+  color: #f4e3ba;
+  font: 550 clamp(11px, 2.8vw, 13px)/1.3 system-ui, sans-serif;
+  pointer-events: auto;
+}
 #credits-scroll .credit.portal { --offset: 40px; --max: 66%; }
 #credits-scroll .credit:is(.author, .finale)::before {
   content: "";

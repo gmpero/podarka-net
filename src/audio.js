@@ -71,6 +71,8 @@ const music = createMusicPlayer(musicTrack, {
   },
   stop() { stopGameSound(transitionSound); }
 });
+let levelMusicActive = false;
+let creditsMusicActive = false;
 const wheelSound = effect("assets/audio/effects/wheel-spin.wav", audio.WHEEL_VOLUME);
 const slotSound = effect("assets/audio/effects/slot-spin.wav", audio.SLOT_VOLUME);
 const scratchSound = effect("assets/audio/effects/scratch-foil.wav", audio.SCRATCH_VOLUME);
@@ -147,8 +149,22 @@ function playSlotSound() {
 }
 
 export function syncMusicZone(zone, level = state.global.current) {
-  if (zone === "credits") music.pause();
-  music.select(zone === "credits" ? "credits-silent" : zone, level);
+  if (zone === "credits") {
+    creditsMusicActive = true;
+    music.pause();
+    music.select("credits-silent", level);
+    return;
+  }
+  if (levelMusicActive) return;
+  music.select(zone, level);
+  if (creditsMusicActive && musicEnabled && !document.hidden) music.resume();
+  creditsMusicActive = false;
+}
+
+export function beginLevelMusic(fromLevel, level, duration) {
+  levelMusicActive = true;
+  music.select("games", level, { fromLevel, duration });
+  return () => { levelMusicActive = false; };
 }
 
 function startAudio() {
