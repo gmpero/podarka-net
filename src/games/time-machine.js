@@ -5,7 +5,7 @@ import { TIME_MACHINE_LINES } from "../content/armored-valera.js";
 import { $, button } from "../dom.js";
 import { replacePayout, winPayout } from "../economy.js";
 import { recordRoundStatistics } from "../play-statistics.js";
-import { symbolIcon, symbolName } from "../game-ui.js";
+import { setSymbolIcon, symbolIcon, symbolName } from "../game-ui.js";
 import { markAnimation } from "../game-activity.js";
 import { hasItem } from "../items.js";
 import { renderScreen } from "../navigation-hooks.js";
@@ -131,19 +131,19 @@ export function resumeRewind() {
   }, remaining);
 }
 
-export function timeMachineControl(round) {
+export function timeMachineControl(round, previous) {
   if (!hasItem(state, "timeMachine")) return null;
-  const item = ITEMS.timeMachine;
-  const control = button("", "context-item time-machine-control", () => {
-    if (state.slot.round === round) toggleTimeMachine();
-  });
-  control.setAttribute("aria-label", item.name);
+  const control = previous ?? button("", "context-item time-machine-control", toggleTimeMachine);
+  if (!previous) {
+    const item = ITEMS.timeMachine;
+    control.setAttribute("aria-label", item.name);
+    const image = new Image();
+    image.src = item.image;
+    image.alt = "";
+    control.append(image);
+  }
   control.setAttribute("aria-pressed", String(Boolean(round?.rewindSelecting)));
   control.disabled = !available(round);
-  const image = new Image();
-  image.src = item.image;
-  image.alt = "";
-  control.append(image);
   return control;
 }
 
@@ -164,16 +164,22 @@ export function clearTimeMachineGreeting() {
   greetingState = undefined;
 }
 
-export function renderTimeMachineReel(round, symbol, index) {
-  if (round?.rewindSelecting && available(round)) {
+export function renderTimeMachineReel(round, symbol, index, previous) {
+  const choosing = round?.rewindSelecting && available(round);
+  const mode = choosing ? round : round?.rewind?.index === index ? round.rewind : undefined;
+  if (previous?.mode === mode && previous?.symbol === symbol) return previous;
+  if (choosing) {
     const choice = button("", "rewind-choice", () => {
       if (state.slot.round === round) rewindReel(index);
     });
     choice.setAttribute("aria-label", `Перемотать барабан ${index + 1}: ${symbolName(symbol)}`);
     choice.append(symbolIcon(symbol));
-    return choice;
+    return { node: choice, mode, symbol };
   }
-  if (round?.rewind?.index !== index) return symbolIcon(symbol);
+  if (!mode) {
+    const node = previous && !previous.mode ? setSymbolIcon(previous.node, symbol) : symbolIcon(symbol);
+    return { node, mode, symbol };
+  }
   const reel = document.createElement("span");
   reel.className = "rewinding-reel";
   const strip = document.createElement("span");
@@ -183,5 +189,5 @@ export function renderTimeMachineReel(round, symbol, index) {
   strip.style.setProperty("--rewind-offset", -elapsed + "ms");
   strip.append(symbolIcon(round.rewind.symbol), symbolIcon(symbol));
   reel.append(strip);
-  return reel;
+  return { node: reel, mode, symbol };
 }

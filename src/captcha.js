@@ -19,13 +19,18 @@ const rules = [
 ];
 
 function renderRules(passed = 0, failed = -1) {
-  $("rules").replaceChildren(...rules.slice(0, state.rulesShown).map(([label], index) => {
-    const item = document.createElement("li");
-    item.textContent = `${index + 1}. ${label}`;
-    if (index < passed) item.className = "passed";
-    if (index === failed) item.className = "failed";
-    return item;
-  }));
+  const list = $("rules");
+  const visible = rules.slice(0, state.rulesShown);
+  while (list.children.length > visible.length) list.lastElementChild.remove();
+  visible.forEach(([label], index) => {
+    let item = list.children[index];
+    if (!item) {
+      item = document.createElement("li");
+      item.textContent = `${index + 1}. ${label}`;
+      list.append(item);
+    }
+    item.className = index === failed ? "failed" : index < passed ? "passed" : "";
+  });
 }
 
 function initCaptcha() {

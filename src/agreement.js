@@ -4,6 +4,7 @@ import { renderScreen } from "./navigation-hooks.js";
 import { state, save } from "./state.js";
 
 const ACCEPT_ON_ATTEMPT = 4;
+let displayedProgress;
 
 function setupLastAgreement(item, check, progress) {
   // Completion stays saved even if the player later unchecks the box.
@@ -35,7 +36,17 @@ function setupLastAgreement(item, check, progress) {
 export function renderAgreement() {
   const progress = state.agreement;
   const list = $("agreement-items");
-  list.replaceChildren(...AGREEMENT.slice(0, progress.revealed).map((text, index) => {
+  if (displayedProgress !== progress) {
+    list.replaceChildren();
+    displayedProgress = progress;
+  }
+  const visible = AGREEMENT.slice(0, progress.revealed);
+  while (list.children.length > visible.length) list.lastElementChild.remove();
+  visible.forEach((text, index) => {
+    if (list.children[index]) {
+      list.children[index].firstChild.checked = Boolean(progress.checked[index]);
+      return;
+    }
     const item = document.createElement("label");
     const check = document.createElement("input");
     check.type = "checkbox";
@@ -47,7 +58,7 @@ export function renderAgreement() {
       save();
       if (reveal) {
         renderAgreement();
-        list.children[index].firstChild.focus();
+        check.focus();
         list.lastElementChild.classList.add("agreement-new");
         list.lastElementChild.scrollIntoView({ block: "nearest" });
       }
@@ -61,8 +72,8 @@ export function renderAgreement() {
     } else {
       item.append(check, text);
     }
-    return item;
-  }));
+    list.append(item);
+  });
   updateContinue();
 }
 

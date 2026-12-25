@@ -2,7 +2,7 @@ import { offerRecoveryCard } from "../cards.js";
 import { markAnimation } from "../game-activity.js";
 import { settleResult } from "../results.js";
 import { recordEvent } from "../achievements.js";
-import { BOXES_TEXT, BOX_NEAR_MISS, HAMMER_TEXT } from "../content/games.js";
+import { BOXES_TEXT, BOX_NEAR_MISS, GAME_UI_TEXT, HAMMER_TEXT } from "../content/games.js";
 import { CONFIG } from "../../game.config.js";
 import { BOX_LOSS_ITEMS } from "../content.js";
 import { $, button } from "../dom.js";
@@ -25,6 +25,7 @@ import { levelBoxPhase, levelBoxPrize, newLevelBoxRound, shuffledBoxRound, vipBo
 const BOX_LOSS_SYMBOLS = ["lose", ...Object.keys(BOX_LOSS_ITEMS)];
 let roundToAnimate;
 let openingTimeout;
+const boxViews = new WeakMap();
 
 const classicPrizes = ["win", "lose", "bonus"];
 
@@ -281,26 +282,13 @@ function drawBox(index) {
   resumeBoxOpening();
 }
 
-function renderBoxes(play, round) {
-  const level2 = round?.mode === "level2";
-  const phase = level2 ? levelBoxPhase(round) : "";
-  const choosing = Boolean(round?.choosing);
-  const opened = Boolean(round?.contents);
-  const animateOpening = Boolean(round) && round === roundToAnimate;
-  roundToAnimate = undefined;
+function createBoxView(play) {
   const stage = document.createElement("div");
   stage.className = "box-stage";
   const boxes = document.createElement("div");
   boxes.className = "box-grid";
-  for (let index = 0; index < 3; index++) {
-    const box = button("", "gift-box", () => {
-      if (!level2 || state.boxes.round === round) drawBox(index);
-    });
-    const preview = round?.switchAt && index === 0
-      ? (Date.now() < round.switchAt ? "timeMachine" : round.decoy) : round?.previews?.[index];
-    const visiblePrize = level2 ? (phase === "preview" ? preview : round.opened[index])
-      : opened ? round.contents[index] : null;
-    box.setAttribute("aria-label", BOXES_TEXT.LABEL(index + 1, visiblePrize ? symbolName(visiblePrize) : ""));
+  const entries = Array.from({ length: 3 }, (_, index) => {
+    const box = button("", "gift-box", () => drawBox(index));
     const body = new Image();
     body.className = "box-body";
     body.src = "assets/images/games/box-body.png";
@@ -313,21 +301,53 @@ function renderBoxes(play, round) {
     lid.src = "assets/images/games/box-lid.png";
     lid.alt = "";
     box.append(body, glow, lid);
-    box.disabled = level2 ? !canOpenLevelBox(round, index) : !choosing;
-    if (visiblePrize) {
-      box.classList.add("opened");
-      if (animateOpening && (!level2 || index === round.index)) box.classList.add("opening");
-      if (index === round.index) box.classList.add("chosen");
-      const prize = symbolIcon(visiblePrize);
-      prize.className = "box-prize";
-      box.append(prize);
-    }
     boxes.append(box);
-  }
+    return { box };
+  });
   const next = button(BOXES_TEXT.START, "button gold", startBoxRound);
-  next.disabled = Boolean(activeRoundGame(state)) || !canPlay(CONFIG.boxes.BOX_COST);
   stage.append(boxes);
   const result = $("challenge-result");
+  const cost = renderFixedCost(CONFIG.boxes.BOX_COST);
+  play.replaceChildren(stage, result, cost, next);
+  const view = { stage, boxes, entries, next, result, cost };
+  boxViews.set(play, view);
+  return view;
+}
+
+function renderBoxes(play, round) {
+  const previous = boxViews.get(play);
+  const view = previous?.stage.parentNode === play ? previous : createBoxView(play);
+  const { entries, boxes, next, result, cost } = view;
+  const now = Date.now();
+  const level2 = round?.mode === "level2";
+  const phase = level2 ? levelBoxPhase(round, now) : "";
+  const choosing = Boolean(round?.choosing);
+  if (round && round === roundToAnimate) {
+    view.openingRound = round;
+    roundToAnimate = undefined;
+  }
+  const opening = Boolean(round && view.openingRound === round && round.openingUntil > now);
+  if (!opening) view.openingRound = undefined;
+  entries.forEach((entry, index) => {
+    const { box } = entry;
+    const preview = round?.switchAt && index === 0
+      ? (now < round.switchAt ? "timeMachine" : round.decoy) : round?.previews?.[index];
+    const symbol = level2 ? (phase === "preview" ? preview : round.opened[index]) : round?.contents?.[index];
+    box.setAttribute("aria-label", BOXES_TEXT.LABEL(index + 1, symbol ? symbolName(symbol) : ""));
+    box.disabled = level2 ? !canOpenLevelBox(round, index) : !choosing;
+    box.classList.toggle("opened", Boolean(symbol));
+    box.classList.toggle("opening", Boolean(symbol && opening && (!level2 || index === round.index)));
+    box.classList.toggle("chosen", Boolean(symbol && index === round.index));
+    if (symbol && entry.symbol !== symbol) {
+      entry.prize?.remove();
+      entry.prize = symbolIcon(symbol);
+      entry.prize.className = "box-prize";
+      entry.symbol = symbol;
+      box.append(entry.prize);
+    }
+    if (entry.prize) entry.prize.hidden = !symbol;
+  });
+  next.disabled = Boolean(activeRoundGame(state)) || !canPlay(CONFIG.boxes.BOX_COST);
   if (level2 && choosing) {
     result.textContent = round.expanded && round.switchAt && Object.keys(round.opened).length
       ? LEVEL_BOXES.freeChoice : LEVEL_BOXES.milestones[round.attempt] ??
@@ -335,9 +355,10 @@ function renderBoxes(play, round) {
   } else if (usesLevelTwo(state, "boxes") && !round) {
     result.textContent = state.balance < CONFIG.boxes.BOX_COST ? result.textContent : LEVEL_BOXES.description;
   }
-  const cost = choosing ? round.amount : CONFIG.boxes.BOX_COST;
-  play.replaceChildren(stage, result, renderFixedCost(cost), next);
-  if (phase === "shuffle") animateLevelShuffle(boxes, round);
+  const costText = GAME_UI_TEXT.COST(choosing ? round.amount : CONFIG.boxes.BOX_COST);
+  if (cost.textContent !== costText) cost.textContent = costText;
+  if (phase === "shuffle" && view.shufflingRound !== round) animateLevelShuffle(boxes, round);
+  view.shufflingRound = phase === "shuffle" ? round : undefined;
 }
 
 function animateLevelShuffle(boxes, round) {

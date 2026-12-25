@@ -4,14 +4,14 @@ import { renderAchievementUI } from "./achievements.js";
 import { renderAgreement } from "./agreement.js";
 import { NAVIGATION_TEXT, SLOT_TEXT } from "./content/games.js";
 import { CONTENT, GAME_NAMES, GAME_IDS } from "./content.js";
-import { $, button } from "./dom.js";
+import { $, button, reconcileChildren } from "./dom.js";
 import { state, save } from "./state.js";
 import { minimumCost } from "./economy.js";
 import { giftNumber } from "./progression.js";
 import { offerRecoveryCard, renderRecoveryCard } from "./cards.js";
 import { renderChat, closeChat, renderSupportShortcut } from "./chat.js";
 import { renderWheel, setWheelPosition } from "./games/wheel.js";
-import { renderSlot, stopReelRendering, leaveSlot } from "./games/slot.js";
+import { renderSlot, leaveSlot } from "./games/slot.js";
 import { renderBoxes } from "./games/boxes.js";
 import { renderScratch } from "./games/scratch.js";
 import { renderAttempts, renderRoundNavigation } from "./game-ui.js";
@@ -58,6 +58,34 @@ function showGameWelcome(tab) {
 let displayedTab;
 let displayedCycle;
 
+function renderLevelOptions() {
+  const list = $("level-options");
+  const existing = new Map(Array.from(list.children, option => [Number(option.dataset.level), option]));
+  const options = state.global.unlocked.map(id => {
+    let option = existing.get(id);
+    if (!option) {
+      option = document.createElement("button");
+      option.type = "button";
+      option.dataset.level = id;
+      const level = CONFIG.levels[id - 1];
+      if (level.version === "vip") {
+        const base = CONFIG.levels[0].title;
+        const suffix = document.createElement("sup");
+        suffix.textContent = level.title.slice(base.length).trim();
+        option.append(base, suffix);
+        option.setAttribute("aria-label", level.title);
+      } else {
+        option.textContent = level.title;
+      }
+    }
+    option.disabled = id === state.global.current;
+    if (option.disabled) option.setAttribute("aria-current", "true");
+    else option.removeAttribute("aria-current");
+    return option;
+  });
+  reconcileChildren(list, options);
+}
+
 function renderScreen() {
   if (isFreePlay(state) && displayedCycle !== state.cycle && !state.pendingSpin) {
     leaveSlot(true);
@@ -77,24 +105,7 @@ function renderScreen() {
   levelTitle.disabled = !previousLevel && picker.hidden;
   levelTitle.title = previousLevel ? "Вернуться в " + previousLevel.title : picker.hidden ? "" : "Выбрать уровень";
   levelTitle.setAttribute("aria-label", levelTitle.title ? title + ". " + levelTitle.title : title);
-  $("level-options").replaceChildren(...state.global.unlocked.map(id => {
-    const option = document.createElement("button");
-    option.type = "button";
-    const level = CONFIG.levels[id - 1];
-    if (level.version === "vip") {
-      const base = CONFIG.levels[0].title;
-      const suffix = document.createElement("sup");
-      suffix.textContent = level.title.slice(base.length).trim();
-      option.append(base, suffix);
-      option.setAttribute("aria-label", level.title);
-    } else {
-      option.textContent = level.title;
-    }
-    option.dataset.level = id;
-    option.disabled = id === state.global.current;
-    if (option.disabled) option.setAttribute("aria-current", "true");
-    return option;
-  }));
+  renderLevelOptions();
   if (picker.hidden) picker.open = false;
   if (entry) {
     $("level-name").textContent = title;
@@ -159,8 +170,8 @@ function renderGames() {
   $("gift-number").textContent = GAME_IDS.map(id => state.digits[id] ?? "?").join(" ");
   $("gift-number-label").textContent = isFreePlay(state) ? VIP_CHAT.cycleLabel(state.cycle) : "Номер подарка";
   $("hub-progress").hidden = isVip(state);
-  $("challenge-list").replaceChildren(...GAME_IDS.map(id => {
-    const done = id in state.digits;
+  const list = $("challenge-list");
+  if (!list.children.length) list.append(...GAME_IDS.map(id => {
     const tile = button("", `challenge-tile tile-${id}`, () => selectTab(id));
     const art = document.createElement("span");
     art.className = "tile-art";
@@ -172,17 +183,19 @@ function renderGames() {
     const title = document.createElement("span");
     title.className = "tile-title";
     title.textContent = GAME_NAMES[id];
-    tile.append(art, title);
-    if (done) {
-      const badge = document.createElement("span");
-      badge.className = "tile-complete";
-      badge.textContent = "✓";
-      badge.setAttribute("aria-hidden", "true");
-      tile.append(badge);
-      tile.setAttribute("aria-label", `${GAME_NAMES[id]}. Цифра получена`);
-    }
+    const badge = document.createElement("span");
+    badge.className = "tile-complete";
+    badge.textContent = "✓";
+    badge.setAttribute("aria-hidden", "true");
+    tile.append(art, title, badge);
     return tile;
   }));
+  GAME_IDS.forEach((id, index) => {
+    const tile = list.children[index];
+    const done = id in state.digits;
+    tile.children[2].hidden = !done;
+    tile.setAttribute("aria-label", done ? `${GAME_NAMES[id]}. Цифра получена` : GAME_NAMES[id]);
+  });
   $("lost-card").hidden = state.cardActivated;
   $("open-topup").hidden = state.global.current > 1 || (state.cardActivated && !state.recoveryCards.some(card => !card.redeemed));
   $("open-adblock").hidden = !canInstallAdblock();
@@ -195,7 +208,6 @@ function renderChallenge(id) {
   renderChatBadge();
   renderRecoveryCard(id);
   renderAchievementUI(false);
-  stopReelRendering();
   $("challenge").dataset.game = id;
   $("challenge").setAttribute("aria-label", GAME_NAMES[id]);
   $("challenge-title").textContent = GAME_NAMES[id];

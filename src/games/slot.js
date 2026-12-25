@@ -5,7 +5,7 @@ import { recordEvent } from "../achievements.js";
 import { SLOT_TEXT, VALERA_TEXT, VALERA_HITS } from "../content/games.js";
 import { CONFIG } from "../../game.config.js";
 import { SLOT_SYMBOLS } from "../content.js";
-import { $, button } from "../dom.js";
+import { $, button, reconcileChildren } from "../dom.js";
 import { pick } from "../random.js";
 import { renderScreen, refreshChallenge } from "../navigation-hooks.js";
 import { state, save } from "../state.js";
@@ -27,8 +27,11 @@ import { cycleOutcome, finishCycleRound, rescheduleCycleJackpot, useNextVersion 
 
 let challengeTimeout;
 let slotAnimation;
+let spinningRound;
 let strikes = 0;
 let hitLine = "";
+const slotViews = new WeakMap();
+const initialSymbols = ["carrot", "banana", "red-bauble"];
 const SLOT_REEL_SYMBOLS = Object.keys(SLOT_SYMBOLS);
 const SLOT_WIN_SYMBOLS = SLOT_REEL_SYMBOLS.filter(symbol => symbol !== "bomb");
 
@@ -36,75 +39,102 @@ function currentStrikes() {
   return state.slot.adDefense?.strikes ?? strikes;
 }
 
-function renderSlot(play, round) {
-  const armored = isArmoredSlot(state);
-  if (armored) updateArmoredIntro();
-  const armor = armored ? armoredPresentation() : {};
+function createSlotView(play) {
   const stage = document.createElement("div");
   stage.className = "slot-stage";
   const cabinet = document.createElement("div");
   cabinet.className = "slot-cabinet";
+  const view = { stage, cabinet, reelEntries: [] };
+  cabinet.addEventListener("click", () => { if (view.canStrike) strikeSlot(); });
+  cabinet.addEventListener("keydown", event => {
+    if (!view.canStrike || (event.key !== "Enter" && event.key !== " ")) return;
+    event.preventDefault();
+    if (!event.repeat || !view.armored) strikeSlot();
+  });
+  const cabinetSprite = new Image();
+  cabinetSprite.className = "slot-cabinet-sprite";
+  cabinetSprite.alt = "";
+  cabinetSprite.width = 1122;
+  cabinetSprite.height = 1402;
+  const reels = document.createElement("div");
+  reels.className = "slot-reels";
+  const faces = initialSymbols.map(() => {
+    const face = document.createElement("div");
+    face.className = "reel-face";
+    return face;
+  });
+  reels.append(...faces);
+  const sparks = document.createElement("span");
+  sparks.className = "armored-sparks";
+  sparks.setAttribute("aria-hidden", "true");
+  const cracks = new Image();
+  cracks.className = "slot-cracks";
+  cracks.alt = "";
+  const hammer = symbolIcon("hammer");
+  hammer.className = "held-hammer";
+  const options = document.createElement("div");
+  const spinButton = button("", "button gold", spinSlot);
+  stage.append(cabinet);
+  Object.assign(view, { cabinetSprite, reels, faces, sparks, cracks, hammer, options, spinButton });
+  play.replaceChildren(stage, $("challenge-result"), options, spinButton);
+  slotViews.set(play, view);
+  return view;
+}
+
+function renderSlot(play, round) {
+  const armored = isArmoredSlot(state);
+  if (armored) updateArmoredIntro();
+  const armor = armored ? armoredPresentation() : {};
+  const previous = slotViews.get(play);
+  const view = previous?.stage.parentNode === play ? previous : createSlotView(play);
+  const { stage, cabinet, cabinetSprite, reels, sparks, cracks, hammer, options, spinButton } = view;
   const hits = armored ? 0 : currentStrikes();
+  const damage = CONFIG.slot.DAMAGE_HITS.filter(limit => hits >= limit).length;
   const destroyed = !isFreePlay(state) && hits >= CONFIG.slot.DAMAGE_HITS[2];
   const defense = armored ? null : state.slot.adDefense;
   const locked = Boolean(defense?.active);
   const rewindLocked = Boolean(round?.rewindSelecting || round?.rewind);
   const spinLocked = locked || Boolean(defense?.installed) || (armored && armoredIntroPending()) || rewindLocked;
-  const damage = CONFIG.slot.DAMAGE_HITS.filter(limit => hits >= limit).length;
+  view.armored = armored;
+  view.canStrike = state.hammer.held && !round?.endAt && !destroyed && !locked && !rewindLocked && !(armored && spinLocked);
   cabinet.dataset.damage = String(damage);
-  if (armored) {
-    cabinet.classList.add("armored");
-    if (armor.impact) cabinet.classList.add("armored-impact");
+  cabinet.classList.toggle("armored", armored);
+  if (armor.impact && view.impact && view.impact !== armor.impact) {
+    cabinet.classList.remove("armored-impact");
+    sparks.remove();
+    // Let the browser finish the previous impact before starting the next one.
+    void cabinet.offsetWidth;
   }
-  if (state.hammer.held && !round?.endAt && !destroyed && !locked && !rewindLocked && !(armored && spinLocked)) {
+  cabinet.classList.toggle("armored-impact", Boolean(armor.impact));
+  view.impact = armor.impact;
+  if (view.canStrike) {
     cabinet.setAttribute("role", "button");
     cabinet.setAttribute("aria-label", "Ударить Валеру");
     cabinet.tabIndex = 0;
-    cabinet.addEventListener("click", strikeSlot);
-    cabinet.addEventListener("keydown", event => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        if (!event.repeat || !armored) strikeSlot();
-      }
-    });
+  } else {
+    cabinet.removeAttribute("role");
+    cabinet.removeAttribute("aria-label");
+    cabinet.removeAttribute("tabindex");
   }
-  const cabinetSprite = new Image();
-  cabinetSprite.className = "slot-cabinet-sprite";
-  cabinetSprite.src = armored ? ARMORED_CABINET_IMAGE
+  const sprite = armored ? ARMORED_CABINET_IMAGE
     : destroyed ? "assets/images/games/slot-cabinet-destroyed.png" : "assets/images/games/slot-cabinet.png";
-  cabinetSprite.alt = "";
-  cabinetSprite.width = 1122;
-  cabinetSprite.height = 1402;
-  const reels = document.createElement("div");
-  reels.className = `slot-reels${round?.endAt ? " spinning" : ""}`;
-  const initialSymbols = ["carrot", "banana", "red-bauble"];
-  const symbols = round?.endAt ? initialSymbols : round?.symbols ?? initialSymbols;
-  reels.append(...symbols.map((symbol, index) => renderTimeMachineReel(round, symbol, index)));
-  const options = document.createElement("div");
-  const spinButton = button("", "button gold", spinSlot);
+  if (view.sprite !== sprite) {
+    view.sprite = sprite;
+    cabinetSprite.src = sprite;
+  }
+  if ((damage === 1 || damage === 2) && view.damage !== damage) {
+    cracks.src = damage === 2 ? "assets/images/games/slot-cracks-heavy.png" : "assets/images/games/slot-cracks-light.png";
+  }
+  view.damage = damage;
+  hammer.classList.toggle("hammer-wiggle", Boolean(armor.hammerWiggle));
+  const layers = [cabinetSprite];
+  if (armor.impact) layers.push(sparks);
+  if (!destroyed) layers.push(reels);
+  if (damage === 1 || damage === 2) layers.push(cracks);
+  if (state.hammer.held) layers.push(hammer);
+  reconcileChildren(cabinet, layers);
   renderStakeControls(options, state.slot, spinButton, amount => round?.endAt ? SLOT_TEXT.SPINNING : SLOT_TEXT.SPIN(amount),
     spinLocked || destroyed, round?.endAt ? round : null);
-  cabinet.append(cabinetSprite);
-  if (armor.impact) {
-    const sparks = document.createElement("span");
-    sparks.className = "armored-sparks";
-    sparks.setAttribute("aria-hidden", "true");
-    cabinet.append(sparks);
-  }
-  if (!destroyed) cabinet.append(reels);
-  if (damage === 1 || damage === 2) {
-    const cracks = new Image();
-    cracks.className = "slot-cracks";
-    cracks.src = damage === 2 ? "assets/images/games/slot-cracks-heavy.png" : "assets/images/games/slot-cracks-light.png";
-    cracks.alt = "";
-    cabinet.append(cracks);
-  }
-  if (state.hammer.held) {
-    const hammer = symbolIcon("hammer");
-    hammer.className = "held-hammer";
-    if (armor.hammerWiggle) hammer.classList.add("hammer-wiggle");
-    cabinet.append(hammer);
-  }
   if (defense?.installed && !defense.returnLineShown && $("startup-loader").hidden) {
     defense.returnLineShown = true;
     hitLine = "Валера: " + ADBLOCK_TEXT.VALERA_RETURN;
@@ -121,41 +151,56 @@ function renderSlot(play, round) {
     $("challenge-result").textContent = clockLine;
     $("challenge-result").dataset.outcome = "";
   }
-  stage.append(cabinet);
-  const timeMachine = timeMachineControl(round);
-  if (timeMachine) stage.append(timeMachine);
-  play.replaceChildren(stage, $("challenge-result"), options, spinButton);
+  view.timeMachine = timeMachineControl(round, view.timeMachine);
+  reconcileChildren(stage, view.timeMachine ? [cabinet, view.timeMachine] : [cabinet]);
   if (locked) showValeraAds();
   else clearValeraAds();
-  if (round?.endAt) {
-    clearInterval(slotAnimation);
-    let phase = "";
-    const animateNearMiss = round.nearMiss && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const updateReels = () => {
-      if (document.hidden) return;
-      const remaining = round.endAt - Date.now();
-      const nextPhase = !animateNearMiss || remaining > CONFIG.slot.PREVIEW_MS ? "spin" : remaining > CONFIG.slot.REVEAL_MS ? "almost" : "result";
-      if (nextPhase !== "spin" && phase === nextPhase) return;
-      const changedToResult = phase === "almost" && nextPhase === "result";
-      phase = nextPhase;
-      reels.classList.toggle("spinning", phase === "spin");
-      if (changedToResult) {
-        const changedIndex = round.symbols.findIndex(symbol => symbol !== "jackpot");
-        const replacement = symbolIcon(round.symbols[changedIndex]);
-        reels.children[changedIndex].replaceWith(replacement);
-        replacement.animate(
-          [{ transform: "translateY(-52%)", opacity: .4 }, { transform: "translateY(0)", opacity: 1 }],
-          { duration: CONFIG.slot.REPLACEMENT_MS, easing: "ease-out" }
-        );
-        return;
-      }
-      const symbols = phase === "spin" ? Array.from({ length: 3 }, () => pick(SLOT_REEL_SYMBOLS))
-        : phase === "almost" ? ["jackpot", "jackpot", "jackpot"] : round.symbols;
-      reels.replaceChildren(...symbols.map(symbolIcon));
-    };
-    updateReels();
-    slotAnimation = setInterval(updateReels, animateNearMiss ? CONFIG.slot.FAST_REEL_MS : CONFIG.slot.REEL_MS);
+  if (!round?.endAt) {
+    stopReelRendering();
+    reels.classList.remove("spinning");
+    drawReels(view, round, round?.symbols ?? initialSymbols);
+  } else if (spinningRound !== round || view !== previous) {
+    drawReels(view, round, initialSymbols);
+    startReelRendering(view, round);
   }
+}
+
+function drawReels(view, round, symbols) {
+  view.faces.forEach((face, index) => {
+    const symbol = symbols[index] ?? initialSymbols[index];
+    const previous = view.reelEntries[index];
+    const entry = renderTimeMachineReel(round, symbol, index, previous);
+    if (entry.node !== previous?.node) face.replaceChildren(entry.node);
+    view.reelEntries[index] = entry;
+  });
+}
+
+function startReelRendering(view, round) {
+  stopReelRendering();
+  spinningRound = round;
+  let phase = "";
+  const animateNearMiss = round.nearMiss && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const updateReels = () => {
+    if (document.hidden) return;
+    const remaining = round.endAt - Date.now();
+    const nextPhase = !animateNearMiss || remaining > CONFIG.slot.PREVIEW_MS ? "spin" : remaining > CONFIG.slot.REVEAL_MS ? "almost" : "result";
+    if (nextPhase !== "spin" && phase === nextPhase) return;
+    const changedToResult = phase === "almost" && nextPhase === "result";
+    phase = nextPhase;
+    view.reels.classList.toggle("spinning", phase === "spin");
+    const symbols = phase === "spin" ? Array.from({ length: 3 }, () => pick(SLOT_REEL_SYMBOLS))
+      : phase === "almost" ? ["jackpot", "jackpot", "jackpot"] : round.symbols;
+    drawReels(view, round, symbols);
+    if (changedToResult) {
+      const changedIndex = round.symbols.findIndex(symbol => symbol !== "jackpot");
+      view.reelEntries[changedIndex]?.node.animate(
+        [{ transform: "translateY(-52%)" }, { transform: "translateY(0)" }],
+        { duration: CONFIG.slot.REPLACEMENT_MS, easing: "ease-out" }
+      );
+    }
+  };
+  updateReels();
+  slotAnimation = setInterval(updateReels, animateNearMiss ? CONFIG.slot.FAST_REEL_MS : CONFIG.slot.REEL_MS);
 }
 
 function spinSlot() {
@@ -204,7 +249,7 @@ function spinSlot() {
 function cancelChallengeAnimation() {
   cancelRewind();
   clearTimeout(challengeTimeout);
-  clearInterval(slotAnimation);
+  stopReelRendering();
   stopGameSound(slotSound);
 }
 
@@ -218,7 +263,7 @@ function resumeChallengeAnimation() {
   clearTimeout(challengeTimeout);
   challengeTimeout = setTimeout(() => {
     if (state.slot.round !== round || !round.endAt) return;
-    clearInterval(slotAnimation);
+    stopReelRendering();
     stopGameSound(slotSound);
     delete round.endAt;
     const paid = settleResult("slot", round.outcome, round.amount);
@@ -235,6 +280,7 @@ function resumeChallengeAnimation() {
 
 function stopReelRendering() {
   clearInterval(slotAnimation);
+  spinningRound = undefined;
 }
 
 function strikeSlot() {
@@ -290,6 +336,7 @@ function strikeSlot() {
 }
 
 function leaveSlot(reset = false) {
+  stopReelRendering();
   clearTimeMachineGreeting();
   stopArmoredIntro();
   clearValeraAds();

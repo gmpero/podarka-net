@@ -66,7 +66,7 @@ export function updateArmoredIntro() {
 export function armoredPresentation() {
   const armor = state.slot.armored;
   if (!armor) return {};
-  const impact = latestImpact?.armor === armor && Date.now() - latestImpact.at < HIT_DELAY;
+  const impact = latestImpact?.armor === armor && Date.now() - latestImpact.at < HIT_DELAY ? latestImpact : undefined;
   return {
     impact,
     hammerWiggle: armoredIntroPending() && armor.lines[armor.cursor] === ARMORED_INTRO.destroyed[2],

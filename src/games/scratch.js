@@ -153,77 +153,108 @@ function scratchSymbol(symbol) {
   return icon;
 }
 
-function renderScratch(play, round) {
+const scratchViews = new WeakMap();
+
+function createScratchView(play, round) {
   setScratching(false);
   const stage = document.createElement("div");
   stage.className = "scratch-stage";
-  const level2 = usesLevelTwo(state, "scratch");
-  const level2Card = round?.mode === "level2";
-  const expanded = round?.mode === "expanded";
-  const pendingCheck = !level2 && state.scratch.special?.pendingCheck;
-  const availableCheck = !level2 && robotCheckAvailable();
-  const buy = availableCheck
-    ? button(ROBOT_CHECK.START, "button gold", openRobotCheck)
-    : button(round?.result ? SCRATCH_TEXT.NEXT : SCRATCH_TEXT.BUY, "button gold", buyScratch);
-  buy.id = "buy-scratch";
-  buy.disabled = !availableCheck && (Boolean(pendingCheck || (round && !round.result)) || !canPlay(CONFIG.scratch.SCRATCH_COST));
-  if (availableCheck) $("challenge-result").textContent = ROBOT_CHECK.PROMPT;
-  else if (pendingCheck) $("challenge-result").textContent = SCRATCH_TEXT.CHECK(pendingCheck);
-  else if (level2 && !round && canPlay(CONFIG.scratch.SCRATCH_COST)) $("challenge-result").textContent = LEVEL_SCRATCH.description;
-  else if (levelScratchCanClaim(round)) $("challenge-result").textContent = LEVEL_SCRATCH.ready;
-  else if (level2Card && !round.result) $("challenge-result").textContent = LEVEL_SCRATCH.description;
-  if (expanded && !round.result) {
-    if (round.kind === "stripes") $("challenge-result").textContent = expandedCanClaim(round) ? LEVEL_SCRATCH.ready
-      : round.riskOpened ? EXPANDED_SCRATCH.revealSecond : EXPANDED_SCRATCH.stripesIntro;
-    else if (round.kind === "gold") $("challenge-result").textContent = expandedCanClaim(round) ? LEVEL_SCRATCH.ready : EXPANDED_SCRATCH.goldIntro;
-    else if (expandedCanClaim(round)) $("challenge-result").textContent = LEVEL_SCRATCH.ready;
-  }
   const grid = document.createElement("div");
   grid.className = "scratch-grid";
-  if (round?.result) grid.dataset.finished = "true";
-  if (expanded) grid.dataset.kind = round.kind;
+  if (round?.mode === "expanded") grid.dataset.kind = round.kind;
   grid.setAttribute("role", "group");
   grid.setAttribute("aria-label", SCRATCH_TEXT.GRID);
   for (let index = 0; index < (round?.symbols.length ?? CONFIG.scratch.CELLS); index++) {
     const symbol = round?.symbols[index];
-    const revealed = round?.revealed.includes(index);
     const cell = button("", "scratch-cell", event => {
       if (event.detail === 0 && state.scratch.round === round) revealScratch(index, cell);
     });
     cell.dataset.index = index;
-    cell.disabled = !round || Boolean(round.result) ||
-      Boolean(expanded && !expandedCanReveal(round, index));
-    if (level2Card && round.bombIndex === index && round.blastUntil > Date.now()) cell.classList.add("scratch-burst");
-    cell.setAttribute("aria-label", revealed ? scratchSymbolName(symbol) : SCRATCH_TEXT.CELL(index + 1));
     if (symbol) cell.append(scratchSymbol(symbol));
-    if (!revealed) cell.append(scratchFoil());
+    if (!round?.revealed.includes(index)) cell.append(scratchFoil());
     grid.append(cell);
   }
   bindScratchGesture(grid, round);
   stage.append(grid);
+  const result = $("challenge-result");
   const cost = renderFixedCost(CONFIG.scratch.SCRATCH_COST);
-  if (availableCheck) cost.hidden = true;
-  let action = buy;
-  if (round && !round.result) {
-    action = document.createElement("div");
-    action.className = "level-scratch-actions";
-    if (level2Card || (expanded && round.manual)) {
-      const claim = button(LEVEL_SCRATCH.take, "button green", () =>
-        level2Card ? claimLevelScratch(round) : claimExpandedCard(round));
+  const buy = button("", "button gold", () => {
+    if (robotCheckAvailable()) openRobotCheck();
+    else buyScratch();
+  });
+  buy.id = "buy-scratch";
+  const actions = document.createElement("div");
+  actions.className = "level-scratch-actions";
+  let claim, second;
+  if (round) {
+    const level2 = round.mode === "level2";
+    if (level2 || (round.mode === "expanded" && round.manual)) {
+      claim = button(LEVEL_SCRATCH.take, "button green", () =>
+        level2 ? claimLevelScratch(round) : claimExpandedCard(round));
       claim.id = "claim-scratch";
-      claim.hidden = !(level2Card ? levelScratchCanClaim(round) : expandedCanClaim(round));
-      action.append(claim);
+      actions.append(claim);
     }
     const discard = button(LEVEL_SCRATCH.discard, "button gold", () => discardScratch(round));
     discard.id = "discard-scratch";
-    action.append(discard);
-    if (expanded && round.kind === "stripes" && !round.riskOpened && expandedCanClaim(round)) {
-      const second = button(EXPANDED_SCRATCH.openSecond, "button gold", () => openExpandedStrip(round));
+    actions.append(discard);
+    if (round.kind === "stripes") {
+      second = button(EXPANDED_SCRATCH.openSecond, "button gold", () => openExpandedStrip(round));
       second.id = "open-second-strip";
-      action.append(second);
+      actions.append(second);
     }
   }
-  play.replaceChildren(stage, $("challenge-result"), cost, action);
+  const view = { stage, grid, round, result, cost, buy, actions, claim, second };
+  play.replaceChildren(stage, result, cost);
+  scratchViews.set(play, view);
+  return view;
+}
+
+function renderScratch(play, round) {
+  const previous = scratchViews.get(play);
+  const view = previous && previous.round === round && previous.stage.parentNode === play
+    ? previous : createScratchView(play, round);
+  const { grid, result, cost, buy, actions, claim, second } = view;
+  const level2 = usesLevelTwo(state, "scratch");
+  const level2Card = round?.mode === "level2";
+  const expanded = round?.mode === "expanded";
+  const finished = Boolean(round?.result);
+  const pendingCheck = !level2 && state.scratch.special?.pendingCheck;
+  const availableCheck = !level2 && robotCheckAvailable();
+  const canClaim = level2Card ? levelScratchCanClaim(round) : expanded && expandedCanClaim(round);
+  buy.textContent = availableCheck ? ROBOT_CHECK.START : finished ? SCRATCH_TEXT.NEXT : SCRATCH_TEXT.BUY;
+  buy.disabled = !availableCheck && (Boolean(pendingCheck || (round && !finished)) || !canPlay(CONFIG.scratch.SCRATCH_COST));
+  cost.hidden = Boolean(availableCheck);
+  if (availableCheck) result.textContent = ROBOT_CHECK.PROMPT;
+  else if (pendingCheck) result.textContent = SCRATCH_TEXT.CHECK(pendingCheck);
+  else if (level2 && !round && canPlay(CONFIG.scratch.SCRATCH_COST)) result.textContent = LEVEL_SCRATCH.description;
+  else if (level2Card && !finished) result.textContent = canClaim ? LEVEL_SCRATCH.ready : LEVEL_SCRATCH.description;
+  if (expanded && !finished) {
+    if (round.kind === "stripes") result.textContent = canClaim ? LEVEL_SCRATCH.ready
+      : round.riskOpened ? EXPANDED_SCRATCH.revealSecond : EXPANDED_SCRATCH.stripesIntro;
+    else if (round.kind === "gold") result.textContent = canClaim ? LEVEL_SCRATCH.ready : EXPANDED_SCRATCH.goldIntro;
+    else if (canClaim) result.textContent = LEVEL_SCRATCH.ready;
+  }
+  if (finished) {
+    setScratching(false);
+    grid.dataset.finished = "true";
+  }
+  const now = Date.now();
+  for (const [index, cell] of Array.from(grid.children).entries()) {
+    const revealed = round?.revealed.includes(index);
+    cell.disabled = !round || finished ||
+      Boolean(expanded && !expandedCanReveal(round, index));
+    cell.classList.toggle("scratch-burst", level2Card && round.bombIndex === index && round.blastUntil > now);
+    cell.setAttribute("aria-label", revealed ? scratchSymbolName(round.symbols[index]) : SCRATCH_TEXT.CELL(index + 1));
+    if (revealed) cell.querySelector("canvas")?.remove();
+  }
+  if (claim) claim.hidden = !canClaim;
+  if (second) second.hidden = round.riskOpened || !canClaim;
+  const action = round && !finished ? actions : buy;
+  if (view.action !== action) {
+    view.action?.remove();
+    play.append(action);
+    view.action = action;
+  }
 }
 
 function scratchFoil() {

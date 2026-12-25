@@ -22,6 +22,10 @@ function renderRoundNavigation() {
 
 function symbolIcon(symbol) {
   const img = new Image();
+  return setSymbolIcon(img, symbol);
+}
+
+function setSymbolIcon(img, symbol) {
   const prefix = BOX_LOSS_ITEMS[symbol] ? "box" : SCRATCH_ART_NAMES[symbol] ? "scratch" : SLOT_SYMBOLS[symbol] ? "slot" : "icon";
   img.src = ITEMS[symbol]?.image ?? sharedSymbolArt[symbol] ?? `assets/images/games/${prefix}-${symbol}.png`;
   img.alt = symbolName(symbol);
@@ -121,4 +125,4 @@ function renderFixedCost(amount) {
   return cost;
 }
 
-export { symbolIcon, symbolName, renderAttempts, renderFixedCost, renderRoundNavigation };
+export { symbolIcon, setSymbolIcon, symbolName, renderAttempts, renderFixedCost, renderRoundNavigation };

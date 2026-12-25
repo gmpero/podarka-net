@@ -9,4 +9,15 @@ function button(label, className, action) {
   return element;
 }
 
-export { $, button };
+function reconcileChildren(parent, children) {
+  const retained = new Set(children);
+  for (const child of Array.from(parent.children)) {
+    if (!retained.has(child)) child.remove();
+  }
+  children.forEach((child, index) => {
+    const current = parent.children[index];
+    if (current !== child) parent.insertBefore(child, current ?? null);
+  });
+}
+
+export { $, button, reconcileChildren };
